@@ -3,14 +3,15 @@
 The caller must hold the patient processing lock and use a consistent snapshot.
 Only persisted, due observations should be supplied as affected timestamps.
 """
+from datetime import timedelta
 from sqlalchemy import select
 from app.models.alert import Alert
-from app.services.episode_queries import measurement_context, missing_context
+from app.services.episode_queries import measurement_context, missing_context, missing_boundaries
 from app.services.episode_detection import detect_measurement, detect_missing
 from app.services.episode_reconciliation import ExistingEpisode, reconcile
 
 
-def plan_rule(db, tenant_id, patient_id, rule, first, last, now, *, monitoring_start=None):
+def plan_rule(db, tenant_id, patient_id, rule, first, last, now, *, monitoring_start=None, affected_times=None):
     """Expand affected context to include complete overlapping existing episodes."""
     if first > last or last > now:
         raise ValueError('invalid affected interval')
@@ -33,6 +34,18 @@ def plan_rule(db, tenant_id, patient_id, rule, first, last, now, *, monitoring_s
         left = min([first] + [a.episode_start for a in rows])
         right = max([last] + [min(a.episode_end or now, now) for a in rows])
         return (max(left, monitoring_start) if missing else left), right
+
+    # Persisted affected readings are a subset of the full context. If even
+    # this subset has no qualifying gap, extra readings cannot create one.
+    # Existing episodes still require the original reconciliation path.
+    if missing and affected_times is not None:
+        known = sorted(set(t for t in affected_times if first <= t <= last))
+        if known:
+            start, end, _ = missing_boundaries(db, tenant_id, patient_id, first, last, monitoring_start, now)
+            points = [start, *known, end]
+            window = timedelta(hours=int(rule['window_hours']))
+            if all(b - a < window for a, b in zip(points, points[1:])) and not overlapping(start, end):
+                return []
 
     # Resolve known anchors before reading observations. Repeat because an
     # expanded interval may intersect another stored episode.

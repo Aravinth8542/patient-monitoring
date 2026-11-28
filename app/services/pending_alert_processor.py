@@ -35,7 +35,7 @@ def process_job(db, job_id, tenant_id, patient_id, now):
         times = [r.effective_at for r in due if rule['type'] == 'missing_data' or r.type == rule['metric']]
         if times:
             changes = plan_rule(db, tenant_id, patient_id, rule, min(times), max(times), now,
-                                monitoring_start=patient.monitoring_started_at)
+                                monitoring_start=patient.monitoring_started_at, affected_times=times)
             apply_changes(db, tenant_id, patient_id, rule['id'], changes, now, audit=record_system_alert_audit)
     remaining = [r.id for r in rows if r.effective_at > now]
     if remaining:

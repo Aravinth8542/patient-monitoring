@@ -59,7 +59,7 @@ def measurement_context(db, tenant_id, patient_id, rule, first, last, now, *, ch
             for r in sorted(rows.values(), key=lambda r: (r.effective_at, r.id))]
 
 
-def missing_context(db, tenant_id, patient_id, first, last, monitoring_start, now):
+def missing_boundaries(db, tenant_id, patient_id, first, last, monitoring_start, now):
     """Return local gap timestamps and the preceding baseline, not all history."""
     if not monitoring_start <= first <= last <= now:
         raise ValueError('invalid affected interval')
@@ -68,7 +68,13 @@ def missing_context(db, tenant_id, patient_id, first, last, monitoring_start, no
         O.effective_at <= now)
     previous = db.execute(base.where(O.effective_at < first).order_by(O.effective_at.desc()).limit(1)).scalar_one_or_none()
     following = db.execute(base.where(O.effective_at > last).order_by(O.effective_at).limit(1)).scalar_one_or_none()
+    return previous or monitoring_start, following or now, following
+
+
+def missing_context(db, tenant_id, patient_id, first, last, monitoring_start, now):
+    start, end, following = missing_boundaries(db, tenant_id, patient_id, first, last, monitoring_start, now)
+    base = select(O.effective_at).where(O.tenant_id == tenant_id, O.patient_id == patient_id)
     times = list(db.execute(base.where(O.effective_at >= first, O.effective_at <= last).distinct().order_by(O.effective_at)).scalars())
     if following is not None:
         times.append(following)
-    return previous or monitoring_start, times, following or now
+    return start, times, end
