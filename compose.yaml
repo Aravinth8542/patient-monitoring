@@ -138,6 +138,7 @@ services:
     environment:
       TEST_MODE: "0"
       NO_DATA_INTERVAL_SECONDS: "300"
+      ALERT_WORKERS: ${ALERT_WORKERS:-1}
     command:
       - python
       - -m

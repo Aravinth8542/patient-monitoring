@@ -27,22 +27,28 @@ def main():
     if interval < 60:
         raise ValueError("NO_DATA_INTERVAL_SECONDS must be at least 60")
 
+    workers = int(os.getenv("ALERT_WORKERS", "1"))
+    if not 1 <= workers <= 8:
+        raise ValueError("ALERT_WORKERS must be between 1 and 8")
+    logger.info("Alert processor workers: %s", workers)
+
     next_no_data = 0.0
     while True:
+        completed = 0
         try:
-            process_due_jobs(utc_now())
+            completed = process_due_jobs(utc_now(), workers=workers)
         except Exception as exc:
             logger.error("Pending alert evaluation scan failed: error_type=%s", type(exc).__name__)
-        if time.monotonic() < next_no_data:
-            time.sleep(1)
-            continue
-        try:
-            evaluate()
-        except Exception as exc:
-            logger.error("No-data alert evaluation failed: error_type=%s", type(exc).__name__)
 
-        next_no_data = time.monotonic() + interval
-        time.sleep(1)
+        if time.monotonic() >= next_no_data:
+            try:
+                evaluate()
+            except Exception as exc:
+                logger.error("No-data alert evaluation failed: error_type=%s", type(exc).__name__)
+            next_no_data = time.monotonic() + interval
+
+        if completed == 0:
+            time.sleep(1)
 
 
 if __name__ == "__main__":

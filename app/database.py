@@ -55,7 +55,7 @@ def get_runtime_db():
 def make_alert_engine():
     if not settings.alert_database_url:
         raise RuntimeError("ALERT_DATABASE_URL must be configured")
-    return create_engine(settings.alert_database_url, hide_parameters=True, pool_pre_ping=True, pool_size=2, max_overflow=0)
+    return create_engine(settings.alert_database_url, hide_parameters=True, pool_pre_ping=True, pool_size=8, max_overflow=0)
 
 
 def open_alert_session():

@@ -46,21 +46,35 @@ def process_job(db, job_id, tenant_id, patient_id, now):
     return True
 
 
-def process_due_jobs(now, limit=100):
+def process_due_jobs(now, limit=100, workers=1):
     """Each job has its own transaction; a failed job cannot block this batch."""
     import logging
+    from collections import defaultdict
+    from concurrent.futures import ThreadPoolExecutor
+    if not 1 <= workers <= 8:
+        raise ValueError("workers must be between 1 and 8")
     from app.database import open_alert_session
     logger = logging.getLogger(__name__)
     with open_alert_session() as db:
         jobs = db.execute(text('SELECT * FROM public.app_due_alert_jobs(:now, :limit)'),
                           {'now': now, 'limit': limit}).all()
-    completed = 0
+    def process_group(group):
+        completed = 0
+        for job in group:
+            try:
+                with open_alert_session() as db:
+                    processed = process_job(db, job.id, job.tenant_id, job.patient_id, now)
+                    db.commit()
+                    completed += int(processed)
+            except Exception as exc:
+                logger.error('Pending alert evaluation failed: job=%s error_type=%s', job.id, type(exc).__name__)
+        return completed
+
+    if workers == 1 or not jobs:
+        return process_group(jobs)
+
+    groups = defaultdict(list)
     for job in jobs:
-        try:
-            with open_alert_session() as db:
-                processed = process_job(db, job.id, job.tenant_id, job.patient_id, now)
-                db.commit()
-                completed += int(processed)
-        except Exception as exc:
-            logger.error('Pending alert evaluation failed: job=%s error_type=%s', job.id, type(exc).__name__)
-    return completed
+        groups[(job.tenant_id, job.patient_id)].append(job)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return sum(pool.map(process_group, groups.values()))
