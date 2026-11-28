@@ -5,12 +5,13 @@ Run only against disposable synthetic test data. No database rows are deleted.
 import argparse
 import asyncio
 import os
+import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from sqlalchemy.engine import make_url
 
@@ -33,6 +34,8 @@ os.environ["DATABASE_URL"] = original_url.set(host="127.0.0.1", port=5434).rende
 
 from app.database import SessionLocal
 from app.models.alert import Alert
+from app.models.pending_alert_evaluation import PendingAlertEvaluation
+from app.models.ingestion_request import IngestionRequest
 from app.models.device import Device
 from app.models.tenant import Tenant
 from app.models.patient import Patient
@@ -74,6 +77,7 @@ async def run(args):
             id=patient_id, tenant_id=tenant.id,
             external_id=f"CONCURRENCY-{run_id}",
             timezone="UTC", consent_active=True,
+            monitoring_started_at=datetime.now(timezone.utc)-timedelta(hours=1),
         ))
         db.flush()
         db.add(Device(
@@ -111,7 +115,17 @@ async def run(args):
             raise AssertionError("Unexpected duplicate-batch response size")
         # A retry of an idempotency key returns its original response body,
         # which may say 'accepted'; persistence is the actual correctness check.
+        assert same[0] == same[1] and statuses(same[0]) == {"accepted": 5}
         print("Same-key concurrent responses:", [dict(statuses(r)) for r in same])
+
+        overlap = await asyncio.gather(*(
+            post(client, url, device, f"multi-{run_id}-overlap-{i}", stamp,
+                 duplicate_rows + [{"client_obs_id": f"multi-{run_id}-extra-{i}",
+                 "type": "symptom_score", "value": 2, "effective_at": stamp}])
+            for i, url in enumerate(urls)
+        ))
+        assert all(statuses(r) == {"accepted": 1, "duplicate": 5} for r in overlap), overlap
+        print("Cross-instance duplicate classification verified")
 
         # Different requests race on the same patient and same aggregate bucket.
         unique_batches = args.batches
@@ -148,7 +162,19 @@ async def run(args):
         print("Alert-trigger concurrent responses:",
               [dict(statuses(r)) for r in alert_results])
 
-    expected = 5 + unique_batches * args.batch_size + 3
+    assert alert_results[0] == alert_results[1] and statuses(alert_results[0]) == {"accepted": 3}
+    expected = 7 + unique_batches * args.batch_size + 3
+    deadline = time.monotonic() + 60
+    while True:
+        with SessionLocal() as db:
+            pending = db.scalar(select(func.count()).select_from(PendingAlertEvaluation).where(PendingAlertEvaluation.patient_id == patient_id))
+            count = db.scalar(select(func.count()).select_from(Alert).where(Alert.patient_id == patient_id, Alert.rule == "low_spo2"))
+        if pending == 0 and count == 1:
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Alert processing deadline exceeded: pending={pending}, alerts={count}")
+        await asyncio.sleep(0.25)
+    print("Alert queue drained within 60 seconds of upload completion")
     with SessionLocal() as db:
         stored = db.scalars(select(Observation).where(
             Observation.client_obs_id.like(f"multi-{run_id}-%"),
@@ -166,6 +192,12 @@ async def run(args):
         )).all()
         if len(alerts) != 1:
             raise AssertionError(f"Expected 1 low_spo2 episode, got {len(alerts)}")
+        assert alerts[0].status == "open"
+        request_count = db.scalar(select(func.count()).select_from(IngestionRequest).where(IngestionRequest.device_id == device_id))
+        assert request_count == unique_batches + 4, request_count
+        audit_count = db.execute(text("SELECT count(*) FROM audit_events WHERE tenant_id=:tid AND action='alert_system_create' AND patient_id=:pid"), {"tid": tenant_id, "pid": patient_id}).scalar_one()
+        assert audit_count == 1, audit_count
+        print("Idempotency records and single alert creation audit verified")
         print("Persisted observations:", len(stored))
         print("low_spo2 alert episodes:", len(alerts))
 

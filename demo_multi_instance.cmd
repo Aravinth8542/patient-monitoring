@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 echo === Isolated multi-instance concurrency demo ===
 echo Uses separate Compose project pm_concurrency, DB port 5434, API ports 8010/8011.
-docker compose -p pm_concurrency -f compose.yaml -f compose.concurrency.yaml up -d --build api api2
+docker compose -p pm_concurrency -f compose.yaml -f compose.concurrency.yaml up -d --build api api2 scheduler
 if errorlevel 1 goto failed
 
 echo Waiting for both API health checks...
