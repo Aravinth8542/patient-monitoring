@@ -7,7 +7,7 @@ from app.config import settings
 
 engine = create_engine(
     settings.database_url,
-    pool_pre_ping=True
+    hide_parameters=True, pool_pre_ping=True
 )
 
 
@@ -36,7 +36,7 @@ def get_db():
 def make_runtime_engine():
     if not settings.runtime_database_url:
         raise RuntimeError("RUNTIME_DATABASE_URL must be configured for protected API operations")
-    runtime_engine = create_engine(settings.runtime_database_url, pool_pre_ping=True)
+    runtime_engine = create_engine(settings.runtime_database_url, hide_parameters=True, pool_pre_ping=True)
     return runtime_engine
 
 
@@ -55,7 +55,7 @@ def get_runtime_db():
 def make_alert_engine():
     if not settings.alert_database_url:
         raise RuntimeError("ALERT_DATABASE_URL must be configured")
-    return create_engine(settings.alert_database_url, pool_pre_ping=True, pool_size=2, max_overflow=0)
+    return create_engine(settings.alert_database_url, hide_parameters=True, pool_pre_ping=True, pool_size=2, max_overflow=0)
 
 
 def open_alert_session():

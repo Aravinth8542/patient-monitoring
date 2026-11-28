@@ -49,12 +49,12 @@ def is_identical_heart_rate(existing: Observation, incoming: HeartRateInput) -> 
             and existing.unit == incoming.unit and existing.original_effective_at == incoming.effective_at)
 
 
-def save_observation(
-    db: Session, observation: ObservationPayload, tenant_id: UUID,
+def build_observation(
+    observation: ObservationPayload, tenant_id: UUID,
     patient_id: UUID, device_id: UUID, *, received_at: datetime | None = None,
     device_offset: timedelta = timedelta(0),
 ) -> Observation:
-    """Flush one observation; caller owns the transaction."""
+    """Normalize an observation without issuing database statements."""
     recorded_at = received_at or datetime.now(timezone.utc)
     effective_at, skew_flagged = resolve_effective_at(
         observation.effective_at, recorded_at, device_offset
@@ -90,9 +90,62 @@ def save_observation(
         row.medication_ref = observation.medication_ref
     else:
         raise ValueError("Unsupported observation type")
+    return row
+
+
+def save_observation(db: Session, observation: ObservationPayload, tenant_id: UUID,
+                     patient_id: UUID, device_id: UUID, *, received_at=None,
+                     device_offset=timedelta(0)) -> Observation:
+    row = build_observation(observation, tenant_id, patient_id, device_id,
+                            received_at=received_at, device_offset=device_offset)
     db.add(row)
     db.flush()
     return row
+
+
+def process_batch(db: Session, observations, tenant_id, patient_id, device_id, *,
+                  received_at, device_offset):
+    """Caller holds the patient lock. Preserve input order and duplicate semantics."""
+    if not observations:
+        return []
+    existing = {row.client_obs_id: row for row in db.scalars(select(Observation).where(
+        Observation.device_id == device_id,
+        Observation.client_obs_id.in_({obs.client_obs_id for obs in observations}),
+    ))}
+    rows, statuses = [], []
+    for obs in observations:
+        row = existing.get(obs.client_obs_id)
+        if row is not None:
+            statuses.append("duplicate" if is_identical_observation(row, obs) else "conflicting_duplicate")
+            continue
+        try:
+            row = build_observation(obs, tenant_id, patient_id, device_id,
+                                    received_at=received_at, device_offset=device_offset)
+        except ValueError as exc:
+            statuses.append(exc)
+            continue
+        existing[obs.client_obs_id] = row
+        rows.append(row)
+        statuses.append("accepted")
+    if rows:
+        try:
+            with db.begin_nested():
+                db.add_all(rows)
+                db.flush()
+        except IntegrityError as exc:
+            if (getattr(exc.orig, "sqlstate", None) != "23505" or
+                    getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != DUPLICATE_CONSTRAINT):
+                raise
+            # Defensive fallback for writers outside the patient-lock protocol.
+            retry = []
+            for obs in observations:
+                try:
+                    retry.append(process_observation(db, obs, tenant_id, patient_id, device_id,
+                                 received_at=received_at, device_offset=device_offset))
+                except ValueError as error:
+                    retry.append(error)
+            return retry
+    return statuses
 
 
 def save_heart_rate(db: Session, observation: HeartRateInput, tenant_id, patient_id, device_id) -> Observation:

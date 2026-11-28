@@ -15,13 +15,14 @@ from app.models.alert import Alert
 from app.models.observation import Observation
 from app.routers import ingestion
 from app.services.device_auth import hash_device_token
-from tests.test_alert_engine import setup_patient
+from app.services.pending_alert_processor import process_due_jobs
+from tests.alert_helpers import setup_patient
 
 
 def test_concurrent_cross_midnight_uploads_create_one_alert(monkeypatch):
     """Concurrent uploads contend for the patient lock; together readings qualify."""
     for url in (settings.database_url, settings.test_database_url,
-                settings.runtime_database_url):
+                settings.runtime_database_url, settings.alert_database_url):
         assert url and make_url(url).database == 'patient_monitoring_test'
     assert make_url(settings.runtime_database_url).username == 'patient_monitoring_runtime'
     assert not app.dependency_overrides
@@ -76,6 +77,7 @@ def test_concurrent_cross_midnight_uploads_create_one_alert(monkeypatch):
             a.result()
             b.result()
 
+        assert process_due_jobs(now) >= 2
         with Session(owner) as db:
             observations = db.scalars(select(Observation).where(
                 Observation.patient_id == patient_id)).all()
@@ -91,7 +93,10 @@ def test_concurrent_cross_midnight_uploads_create_one_alert(monkeypatch):
             if tenant_id is not None:
                 with owner.begin() as conn:
                     conn.execute(text('DELETE FROM ingestion_requests WHERE device_id=:id'), {'id': device_id})
-                    for table in ('alerts', 'observation_hourly_aggregates',
+                    conn.execute(text('ALTER TABLE audit_events DISABLE TRIGGER audit_no_update_delete'))
+                    conn.execute(text('DELETE FROM audit_events WHERE tenant_id=:id'), {'id': tenant_id})
+                    conn.execute(text('ALTER TABLE audit_events ENABLE TRIGGER audit_no_update_delete'))
+                    for table in ('pending_alert_evaluations', 'alerts', 'observation_hourly_aggregates',
                                   'observation_daily_aggregates', 'observations', 'devices', 'patients'):
                         conn.execute(text(f'DELETE FROM {table} WHERE tenant_id=:id'), {'id': tenant_id})
                     conn.execute(text('DELETE FROM tenants WHERE id=:id'), {'id': tenant_id})

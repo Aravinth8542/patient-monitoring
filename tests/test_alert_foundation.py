@@ -17,5 +17,5 @@ def test_alert_processor_login_is_restricted():
         pytest.skip("ALERT_DATABASE_URL not configured")
     with open_alert_session() as db:
         assert db.execute(text("SELECT current_database()")).scalar_one() == "patient_monitoring_test"
-        for table in ("observations", "alerts", "pending_alert_evaluations", "staff_users"):
+        for table in ("observations", "pending_alert_evaluations", "staff_users", "audit_events"):
             assert not db.execute(text("SELECT has_table_privilege(current_user, :table, 'INSERT')"), {"table": "public." + table}).scalar_one()

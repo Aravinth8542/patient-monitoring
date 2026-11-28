@@ -5,7 +5,7 @@ from app.models.alert import Alert
 from app.models.observation import Observation
 from app.services.device_auth import hash_device_token
 from app.services.no_data_alerts import evaluate_no_data_alerts
-from tests.test_alert_engine import T, setup_patient, add_reading
+from tests.alert_helpers import T, setup_patient, add_reading
 
 
 def reconcile_arrival(db, tenant, patient, device, effective_minute, received_at):

@@ -1,7 +1,8 @@
 """Scheduled missing-data detection; caller commits the transaction."""
+import json
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from app.models.patient import Patient
@@ -9,6 +10,7 @@ from app.models.observation import Observation
 from app.models.alert import Alert
 from app.models.tenant import Tenant
 from app.services.alert_rules import rules_for
+from app.services.patient_lock import lock_patient
 
 
 def evaluate_no_data_alerts(db: Session, now: datetime, *,
@@ -40,9 +42,17 @@ def evaluate_no_data_alerts(db: Session, now: datetime, *,
         query = query.where(Patient.tenant_id == tenant_id)
     if patient_id is not None:
         query = query.where(Patient.id == patient_id)
-    patients = db.execute(query).all()
+    patients = db.execute(query.order_by(Patient.tenant_id, Patient.id)).all()
     inserted = 0
-    for tenant_id, patient_id, started_at, last_at, config in patients:
+    for tenant_id, patient_id, _, _, _ in patients:
+        lock_patient(db, tenant_id, patient_id)
+        # Re-read after acquiring the shared lock: ingestion may have committed
+        # while the scheduler was waiting.
+        current = db.execute(query.where(Patient.tenant_id == tenant_id,
+                                         Patient.id == patient_id)).one_or_none()
+        if current is None:
+            continue
+        _, _, started_at, last_at, config = current
         # An observation recorded before enrollment must not move the baseline
         # earlier than the patient's monitoring start.
         baseline = max(started_at, last_at) if last_at is not None else started_at
@@ -57,7 +67,17 @@ def evaluate_no_data_alerts(db: Session, now: datetime, *,
                 id=uuid4(), tenant_id=tenant_id, patient_id=patient_id,
                 rule=rule['id'], severity=rule['severity'], status='open',
                 episode_start=baseline, created_at=now,
-            ).on_conflict_do_nothing(constraint='uq_alert_episode').returning(Alert.id)
-            if db.execute(statement).scalar_one_or_none() is not None:
-                inserted += 1
+            ).on_conflict_do_nothing(index_elements=['tenant_id','patient_id','rule','episode_start'], index_where=text("status IN ('open','acknowledged','resolved')")).returning(Alert.id)
+            with db.begin_nested():
+                alert_id = db.execute(statement).scalar_one_or_none()
+                if alert_id is not None:
+                    db.execute(text("""INSERT INTO public.audit_events
+                        (tenant_id, actor_id, patient_id, action, occurred_at, reason)
+                        VALUES (:tenant, '00000000-0000-0000-0000-000000000000',
+                                :patient, 'alert_system_create', :now, :reason)"""),
+                        {'tenant': tenant_id, 'patient': patient_id, 'now': now,
+                         'reason': json.dumps({'alert_id': str(alert_id), 'changes': {
+                             'before': {}, 'after': {'rule': rule['id'], 'status': 'open',
+                             'severity': rule['severity'], 'episode_start': baseline}}}, default=str)})
+                    inserted += 1
     return inserted

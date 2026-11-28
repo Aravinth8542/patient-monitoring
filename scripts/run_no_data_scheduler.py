@@ -20,18 +20,29 @@ def main():
         os.environ["ALERT_DATABASE_URL"] = docker_database_url("ALERT_DATABASE_URL")
 
     from app.jobs.no_data import main as evaluate
+    from app.clock import utc_now
+    from app.services.pending_alert_processor import process_due_jobs
 
     interval = int(os.getenv("NO_DATA_INTERVAL_SECONDS", "300"))
     if interval < 60:
         raise ValueError("NO_DATA_INTERVAL_SECONDS must be at least 60")
 
+    next_no_data = 0.0
     while True:
         try:
+            process_due_jobs(utc_now())
+        except Exception as exc:
+            logger.error("Pending alert evaluation scan failed: error_type=%s", type(exc).__name__)
+        if time.monotonic() < next_no_data:
+            time.sleep(1)
+            continue
+        try:
             evaluate()
-        except Exception:
-            logger.exception("No-data alert evaluation failed")
+        except Exception as exc:
+            logger.error("No-data alert evaluation failed: error_type=%s", type(exc).__name__)
 
-        time.sleep(interval)
+        next_no_data = time.monotonic() + interval
+        time.sleep(1)
 
 
 if __name__ == "__main__":

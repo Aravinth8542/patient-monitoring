@@ -8,35 +8,7 @@ from app.models.patient import Patient
 from app.models.device import Device
 from app.models.observation import Observation
 from app.models.alert import Alert
-from app.services.alert_engine import evaluate_patient_alerts
-
-T = datetime(2026, 11, 20, 10, tzinfo=timezone.utc)
-
-
-def setup_patient(db):
-    tenant = Tenant(id=uuid4(), name='alert-test-' + uuid4().hex)
-    db.add(tenant)
-    db.flush()
-    patient = Patient(id=uuid4(), tenant_id=tenant.id, external_id=uuid4().hex,
-                      timezone='UTC', consent_active=True)
-    db.add(patient)
-    db.flush()
-    device = Device(id=uuid4(), tenant_id=tenant.id, patient_id=patient.id)
-    db.add(device)
-    db.flush()
-    return tenant, patient, device
-
-
-def add_reading(db, tenant, patient, device, minute, kind, value):
-    at = T + timedelta(minutes=minute)
-    db.add(Observation(
-        id=uuid4(), tenant_id=tenant.id, patient_id=patient.id, device_id=device.id,
-        client_obs_id=uuid4().hex, type=kind, value=Decimal(str(value)),
-        unit='%' if kind == 'spo2' else '/min',
-        original_effective_at=at, effective_at=at, received_at=at,
-        original_payload={}, clock_skew_flagged=False,
-    ))
-
+from tests.alert_helpers import T, setup_patient, add_reading, evaluate_patient_alerts
 
 def test_persist_low_spo2_episode_once(db_session):
     """

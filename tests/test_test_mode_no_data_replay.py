@@ -45,7 +45,7 @@ def test_scoped_replay_does_not_create_alerts_for_other_patients(db_session):
     from sqlalchemy import select
     from app.models.alert import Alert
     from app.services.no_data_alerts import evaluate_no_data_alerts
-    from tests.test_alert_engine import T, setup_patient
+    from tests.alert_helpers import T, setup_patient
 
     tenant_a, patient_a, _ = setup_patient(db_session)
     tenant_b, patient_b, _ = setup_patient(db_session)
