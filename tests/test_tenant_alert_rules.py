@@ -2,7 +2,8 @@
 from datetime import timedelta
 from sqlalchemy import select
 from app.models.alert import Alert
-from app.services.alert_rules import Reading, detect_episodes, DEFAULT_RULES
+from app.services.alert_rules import Reading, DEFAULT_RULES
+from app.services.episode_detection import detect_measurement
 from tests.alert_helpers import evaluate_patient_alerts
 from app.services.no_data_alerts import evaluate_no_data_alerts
 from tests.alert_helpers import T, setup_patient, add_reading
@@ -12,7 +13,7 @@ def test_multiple_configured_rules_without_code_changes():
     """Regression coverage for rule evaluation and restricted runtime access where applicable."""
     rows=[Reading(T+timedelta(minutes=i), 'spo2', __import__('decimal').Decimal('94')) for i in (0,5,10)]
     rules=[dict(DEFAULT_RULES[0], id='clinic_spo2', value=95), dict(DEFAULT_RULES[0],id='strict_spo2',value=93)]
-    assert [e.rule for e in detect_episodes(rows,rules)] == ['clinic_spo2']
+    assert [e.rule for e in [ep for rule in rules for ep in detect_measurement(rows, rule, T+timedelta(minutes=10))]] == ['clinic_spo2']
 
 
 def test_two_tenants_use_distinct_thresholds(db_session):

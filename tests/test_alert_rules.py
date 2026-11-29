@@ -1,10 +1,16 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from app.services.alert_rules import Reading, detect_episodes
+from app.services.alert_rules import Reading, DEFAULT_RULES
+from app.services.episode_detection import detect_measurement, DetectedEpisode
 
 T=datetime(2026,11,20,10,tzinfo=timezone.utc)
 def r(minutes,kind,value):
     return Reading(T+timedelta(minutes=minutes),kind,Decimal(str(value)))
+
+def detect_episodes(rows):
+    now = max(r.at for r in rows)
+    return [episode for rule in DEFAULT_RULES if rule["type"] != "missing_data"
+            for episode in detect_measurement(rows, rule, now)]
 
 def test_sustained_low_spo2_requires_three_and_ten_minutes():
     """
@@ -14,7 +20,7 @@ def test_sustained_low_spo2_requires_three_and_ten_minutes():
     """
     assert detect_episodes([r(0,'spo2',91),r(5,'spo2',90)]) == []
     assert detect_episodes([r(0,'spo2',91),r(5,'spo2',90),r(10,'spo2',91)]) == [
-        __import__('app.services.alert_rules',fromlist=['Episode']).Episode('low_spo2','high',T)]
+        DetectedEpisode('low_spo2','high',T,T+timedelta(minutes=10),None,T+timedelta(minutes=10))]
 
 def test_normal_reading_breaks_low_episode():
     """

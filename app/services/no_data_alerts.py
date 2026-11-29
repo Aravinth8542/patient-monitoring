@@ -1,6 +1,6 @@
 """Scheduled missing-data detection; caller commits the transaction."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 from sqlalchemy import select, func, text
 from sqlalchemy.dialects.postgresql import insert
@@ -10,6 +10,7 @@ from app.models.observation import Observation
 from app.models.alert import Alert
 from app.models.tenant import Tenant
 from app.services.alert_rules import rules_for
+from app.services.episode_detection import detect_missing
 from app.services.patient_lock import lock_patient
 
 
@@ -59,9 +60,7 @@ def evaluate_no_data_alerts(db: Session, now: datetime, *,
         for rule in rules_for(config):
             if rule['type'] != 'missing_data':
                 continue
-            window = timedelta(hours=int(rule['window_hours']))
-            overdue = baseline <= now - window
-            if not overdue:
+            if not detect_missing([], rule, baseline, now):
                 continue
             statement = insert(Alert).values(
                 id=uuid4(), tenant_id=tenant_id, patient_id=patient_id,
