@@ -10,6 +10,7 @@ Open `database_erd.drawio` in [diagrams.net](https://app.diagrams.net/) to inspe
 | Enrollment | `patients`, `devices` | Patient consent, monitoring start, device association and hashed device token |
 | Staff access | `staff_users`, `care_team_memberships`, `break_glass_grants` | Clinician/auditor identities, care-team authorization, temporary emergency grants |
 | Ingestion | `observations`, `ingestion_requests` | Raw/canonical readings and idempotent request outcomes |
+| Alert queue | `pending_alert_evaluations` | Durable observation IDs and evaluation timestamps |
 | Alerting | `alerts` | Alert episode and acknowledgment/resolution/retraction lifecycle |
 | Rollups | `observation_hourly_aggregates`, `observation_daily_aggregates` | Per-patient/per-metric UTC-bucket summaries |
 | Audit | `audit_events` | Append-only, tamper-evident patient access/action history |
@@ -29,6 +30,8 @@ Open `database_erd.drawio` in [diagrams.net](https://app.diagrams.net/) to inspe
 
 The API uses a restricted PostgreSQL runtime role, not the migration owner role. Authentication establishes the tenant and actor context that database policies and authorization functions use. The migration chain defines the authoritative SQL schema, policies, functions, triggers, and constraints.
 
-## Scope note
+## Transaction and indexing notes
 
-This diagram is based on the uploaded project ZIP `patient-monitoring (17)(1).zip` and its Alembic migrations. The latest TEST_MODE replay patch affects alert evaluation behavior, not these core entities. Auxiliary private database objects, functions, triggers, and indexes are intentionally omitted from the high-level ERD for readability.
+Device/client observation IDs and device/idempotency keys are unique. Transaction-level advisory locks serialize same-key requests and patient-scoped work. Pending jobs carry tenant/patient IDs, observation UUID arrays, evaluation time and creation time, with indexes on `(created_at, id)` and `(tenant_id, patient_id)`. A partial unique alert index protects valid episodes while allowing historical retracted/superseded rows. System alert changes use the existing audit hash chain. The restricted processor role is separate from the HTTP runtime role; periodic no-data evaluation retains the owner connection.
+
+The migration chain is authoritative. The logical ERD omits auxiliary functions, indexes and triggers. See PERFORMANCE.md for proposed retention; partitioning is not implemented.

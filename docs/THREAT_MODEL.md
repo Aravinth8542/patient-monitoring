@@ -1,6 +1,6 @@
 # Threat model — remote patient monitoring backend
 
-**Scope:** Local Docker Compose deployment: FastAPI API, PostgreSQL, Alembic/seed jobs, and the independent missing-data scheduler. All data is synthetic. This is an assignment implementation, not a production security certification.
+**Scope:** Local Docker Compose deployment: FastAPI API, PostgreSQL, Alembic/seed jobs, and the scheduler for durable alert jobs and missing-data checks. All data is synthetic. This is an assignment implementation, not a production security certification.
 
 | Boundary / asset | Threat | Mitigation implemented | Residual risk / next step |
 |---|---|---|---|
@@ -19,3 +19,7 @@
 **Abuse-case checks:** Attempt cross-tenant patient read and write; replay identical and conflicting batches concurrently; revoke consent before upload/export; access a patient outside the care team without and with break-glass; corrupt an audit record and run verification; submit future/old readings; verify missing-data alerts stop after revocation.
 
 **Production priorities:** TLS, token lifecycle/rotation, structured monitoring and alerting, rate limits/backpressure, secret management, backup/restore testing, privileged-action monitoring, and independent audit-chain anchoring.
+
+## Alert processing and operational risks
+
+The restricted alert processor authorizes queued jobs and uses patient locks; job removal and alert/audit changes share a transaction. The periodic missing-data evaluator still uses owner credentials and therefore has a broader trust boundary. Restrict access to that container and plan a dedicated least-privilege role. SQLAlchemy parameter hiding and sanitized scheduler errors reduce exposure, but do not prove all logs are free of sensitive information. Consent revocation is not deletion; define retention, erasure and audit preservation separately. Store bearer tokens securely, rotate/revoke them operationally, and never commit generated credentials. No production TLS termination or rate limiting is supplied by this local stack.

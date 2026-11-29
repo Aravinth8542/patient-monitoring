@@ -6,15 +6,15 @@
 Device client --authenticated batch--> FastAPI API --> PostgreSQL 17
 Staff client  --authenticated reads--> FastAPI API --> PostgreSQL 17
                                                 ^
-Periodic scheduler --missing-data evaluation----|
+Periodic scheduler --queued alerts / missing data----|
 One-shot migration container --Alembic----------|
 ```
 
-Docker Compose defines `db`, `migrate`, `api`, and `scheduler`. Migrations must finish before the API and scheduler start. The database persists in the named `postgres_data` volume. This is a **single-instance API deployment**; no proxy or load balancer is included.
+Docker Compose defines `db`, `migrate`, `runtime-provision`, `seed`, `test-db-init`, `pytest`, `api`, and `scheduler`. Migrations must finish before the API and scheduler start. The database persists in the named `postgres_data` volume. This is a **single-instance API deployment**; no proxy or load balancer is included.
 
 ## Ingestion and time semantics
 
-`POST /v1/devices/{device_id}/observations:batch` authenticates the device, establishes tenant context, checks patient consent, and processes individual observations. The `Idempotency-Key` identifies a request; reusing it with a different payload produces a conflict. Transaction-level advisory locking serializes competing requests with the same device/key. Per-observation outcomes distinguish accepted, duplicate, and rejected entries.
+`POST /v1/devices/{device_id}/observations:batch` authenticates the device, establishes tenant context, checks patient consent, and validates individual observations and bulk persists accepted rows. The `Idempotency-Key` identifies a request; reusing it with a different payload produces a conflict. Transaction-level advisory locking serializes competing requests with the same device/key. Per-observation outcomes distinguish accepted, duplicate, and rejected entries.
 
 Stored observations retain device-supplied time, corrected effective time, and server receipt time. Aggregate refresh targets affected UTC hour/day buckets based on **persisted effective timestamps**. Delayed readings can trigger retrospective alert reevaluation.
 
@@ -34,9 +34,17 @@ Hourly and daily aggregates are materialized in PostgreSQL and refreshed when ac
 
 ## Alert evaluation
 
-The rule engine supports sustained thresholds, rate of change, and missing data. Tenant rule configuration is stored on the tenant. Threshold/rate rules are reevaluated when relevant observations are ingested; a scheduler evaluates missing data independently of incoming requests.
+The rule engine supports sustained thresholds, rate of change, and missing data. Tenant rule configuration is stored on the tenant. Threshold/rate evaluation is asynchronous. Ingestion atomically persists observations, rollups, idempotency response and pending evaluation job. The scheduler polls jobs continuously while work completes, sleeping one second when no work completes and independently checks missing data every 300 seconds by default.
 
 Missing-data eligibility starts from the monitoring start or the latest relevant observation, as appropriate. Late observations may invalidate, shift, or preserve an existing missing-data episode. Alerts support acknowledgment and resolution; historical records remain available for review. Reconciliation avoids duplicating the same episode.
+
+The worker authorizes a job under a restricted alert processor role, locks the patient, reads relevant past and subsequent observations, excludes future effective timestamps, and reconciles affected episodes. Existing episode IDs are preserved where possible; splits, merges, retractions and supersessions retain history. Future readings remain pending until eligible. Job completion and alert/audit changes commit together; failures roll back and leave work retryable. Patient locks serialize ingestion, evaluation and competing instances. The periodic missing-data scan retains its owner-backed session and records creation audits atomically; this privileged path is a residual security risk.
+
+### Scheduler and missing-data optimization
+
+`ALERT_WORKERS` defaults to 1 (range 1–8). With multiple workers, jobs are grouped by tenant and patient; each group is processed sequentially, with independent transactions per job. Patient advisory locks coordinate competing instances. The processor pool permits eight connections without overflow.
+
+For missing-data rules, the worker passes persisted due timestamps to `plan_rule`. The evaluator retrieves the nearest preceding and following timestamps, bounded by monitoring start and evaluation time. If every consecutive gap in this subset is strictly below the configured window and no valid alert overlaps the interval, it returns no changes. Additional readings can only shorten gaps. Otherwise the original localized evaluation expands context as needed and reconciles existing episodes. This does not replace the periodic no-data scan.
 
 ## Testing and replay
 
