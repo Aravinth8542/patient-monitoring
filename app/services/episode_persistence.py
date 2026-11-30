@@ -3,12 +3,32 @@
 The caller must hold the patient processing lock, serialize clinician transitions,
 check consent and supply a trusted audit writer. No commit or privilege escalation.
 """
+from datetime import timedelta
 from uuid import uuid4
 from sqlalchemy import select
 from app.models.alert import Alert
 
 
-def apply_changes(db, tenant_id, patient_id, rule_id, changes, now, *, audit):
+# Allow ordinary five-minute device batching without labeling it retrospective.
+RETROSPECTIVE_GRACE = timedelta(minutes=5)
+
+
+def is_retrospective(episode, affected_readings=(), *, baseline_window=timedelta(0)):
+    """Classify at creation using receipt time, not scheduler execution time.
+
+    A closed episode is historical. For ongoing measurement episodes, delayed
+    evidence within the qualification interval (including rate baselines) is
+    retrospective when received more than the grace period after qualification.
+    """
+    return episode.end is not None or any(
+        episode.start - baseline_window <= at <= episode.qualified_at
+        and received > episode.qualified_at + RETROSPECTIVE_GRACE
+        for at, received in affected_readings
+    )
+
+
+def apply_changes(db, tenant_id, patient_id, rule_id, changes, now, *, audit,
+                  affected_readings=(), baseline_window=timedelta(0)):
     """Return number of actual writes; audit each write in the same transaction.
 
     Valid episode keys remain unique; retracted and superseded keys may be reused.
@@ -44,7 +64,8 @@ def apply_changes(db, tenant_id, patient_id, rule_id, changes, now, *, audit):
                               qualified_at=ep.qualified_at, last_observation_at=ep.last_at,
                               severity=ep.severity, status=change.status)
                 if change.action == 'create':
-                    values['is_retrospective'] = ep.end is not None
+                    values['is_retrospective'] = is_retrospective(
+                        ep, affected_readings, baseline_window=baseline_window)
                 if change.status == 'open':
                     values.update(acknowledged_at=None, acknowledged_by=None,
                                   resolved_at=None, resolved_by=None)

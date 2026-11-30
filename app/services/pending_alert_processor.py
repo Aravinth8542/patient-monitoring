@@ -1,4 +1,5 @@
 """Process one queued job; caller owns commit/rollback. Called by the scheduler."""
+from datetime import timedelta
 from sqlalchemy import select, text
 from app.models.pending_alert_evaluation import PendingAlertEvaluation
 from app.models.observation import Observation
@@ -21,7 +22,7 @@ def process_job(db, job_id, tenant_id, patient_id, now):
         PendingAlertEvaluation.patient_id == patient_id).with_for_update()).one_or_none()
     if job is None:
         return False
-    rows = db.execute(select(Observation.id, Observation.type, Observation.effective_at).where(
+    rows = db.execute(select(Observation.id, Observation.type, Observation.effective_at, Observation.received_at).where(
         Observation.tenant_id == tenant_id, Observation.patient_id == patient_id,
         Observation.id.in_(job.observation_ids))).all()
     if {r.id for r in rows} != set(job.observation_ids):
@@ -32,11 +33,17 @@ def process_job(db, job_id, tenant_id, patient_id, now):
     patient = db.get(Patient, patient_id)
     config = db.execute(select(Tenant.alert_rules).where(Tenant.id == tenant_id)).scalar_one()
     for rule in rules_for(config):
-        times = [r.effective_at for r in due if rule['type'] == 'missing_data' or r.type == rule['metric']]
+        affected = [r for r in due if rule['type'] == 'missing_data' or r.type == rule['metric']]
+        times = [r.effective_at for r in affected]
         if times:
             changes = plan_rule(db, tenant_id, patient_id, rule, min(times), max(times), now,
                                 monitoring_start=patient.monitoring_started_at, affected_times=times)
-            apply_changes(db, tenant_id, patient_id, rule['id'], changes, now, audit=record_system_alert_audit)
+            # Missing-data episodes qualify through silence, not delayed measurements.
+            evidence = [(r.effective_at, r.received_at) for r in affected] if rule['type'] != 'missing_data' else []
+            baseline_window = timedelta(minutes=int(rule['window_minutes'])) if rule['type'] == 'rate_of_change' else timedelta(0)
+            apply_changes(db, tenant_id, patient_id, rule['id'], changes, now,
+                          audit=record_system_alert_audit, affected_readings=evidence,
+                          baseline_window=baseline_window)
     remaining = [r.id for r in rows if r.effective_at > now]
     if remaining:
         job.observation_ids = remaining
