@@ -6,7 +6,7 @@ Only persisted, due observations should be supplied as affected timestamps.
 from datetime import timedelta
 from sqlalchemy import select
 from app.models.alert import Alert
-from app.services.episode_queries import measurement_context, missing_context, missing_boundaries
+from app.services.episode_queries import measurement_context, missing_context, missing_boundaries, rate_context
 from app.services.episode_detection import detect_measurement, detect_missing
 from app.services.episode_reconciliation import ExistingEpisode, reconcile
 
@@ -16,6 +16,9 @@ def plan_rule(db, tenant_id, patient_id, rule, first, last, now, *, monitoring_s
     if first > last or last > now:
         raise ValueError('invalid affected interval')
     missing = rule['type'] == 'missing_data'
+    rate = rule['type'] == 'rate_of_change'
+    if rate:
+        last = min(now, last + timedelta(minutes=int(rule['window_minutes'])))
     if missing:
         if monitoring_start is None:
             raise ValueError('monitoring start required')
@@ -60,6 +63,10 @@ def plan_rule(db, tenant_id, patient_id, rule, first, last, now, *, monitoring_s
             start, times, end = missing_context(db, tenant_id, patient_id, first, last, monitoring_start, now)
             detected = detect_missing(times, rule, start, end)
             left, right = start, end
+        elif rate:
+            readings, left, right = rate_context(db, tenant_id, patient_id, rule, first, last, now)
+            detected = detect_measurement(readings, rule, now, evaluation_start=left)
+            right = max([right] + [e.end or now for e in detected])
         else:
             readings = measurement_context(db, tenant_id, patient_id, rule, first, last, now)
             detected = detect_measurement(readings, rule, now)

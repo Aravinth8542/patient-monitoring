@@ -16,7 +16,27 @@ class DetectedEpisode:
     last_at: datetime
 
 
-def detect_measurement(readings: list[Reading], rule: dict, now: datetime):
+def rate_conditions(rows, rule):
+    """Yield each reading and its rate condition using strictly earlier baselines."""
+    window = timedelta(minutes=int(rule['window_minutes']))
+    rising = rule['op'] == '>='
+    delta = Decimal(str(rule['delta'])) * (1 if rising else -1)
+    candidates = deque()
+    i = 0
+    for j, current in enumerate(rows):
+        while i < j and rows[i].at < current.at:
+            prior = rows[i]
+            while candidates and (prior.value < candidates[-1].value if rising else prior.value > candidates[-1].value):
+                candidates.pop()
+            candidates.append(prior)
+            i += 1
+        while candidates and current.at - candidates[0].at > window:
+            candidates.popleft()
+        baseline = candidates[0] if candidates else None
+        yield current, baseline is not None and _compare(current.value - baseline.value, rule['op'], delta)
+
+
+def detect_measurement(readings: list[Reading], rule: dict, now: datetime, *, evaluation_start=None):
     """Stable input order breaks equal-time ties; callers order by effective_at, id."""
     rules_for([rule])
     rows = sorted((r for r in readings if r.kind == rule['metric'] and r.at <= now), key=lambda r: r.at)
@@ -48,23 +68,12 @@ def detect_measurement(readings: list[Reading], rule: dict, now: datetime):
         close(last + gap if last is not None and now - last > gap else None)
     elif rule['type'] == 'rate_of_change':
         window = timedelta(minutes=int(rule['window_minutes']))
-        rising = rule['op'] == '>='
-        delta = Decimal(str(rule['delta'])) * (1 if rising else -1)
-        candidates = deque()
-        i = 0
-        for j, current in enumerate(rows):
-            while i < j and rows[i].at < current.at:
-                prior = rows[i]
-                while candidates and (prior.value < candidates[-1].value if rising else prior.value > candidates[-1].value):
-                    candidates.pop()
-                candidates.append(prior)
-                i += 1
-            while candidates and current.at - candidates[0].at > window:
-                candidates.popleft()
+        for current, qualifies in rate_conditions(rows, rule):
+            if evaluation_start is not None and current.at < evaluation_start:
+                continue
             if last is not None and current.at - last > window:
                 close(last + window)
-            baseline = candidates[0] if candidates else None
-            if baseline is None or not _compare(current.value - baseline.value, rule['op'], delta):
+            if not qualifies:
                 close(current.at)
                 continue
             if start is None:
