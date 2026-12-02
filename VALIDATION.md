@@ -57,7 +57,7 @@ docker compose -p pm_fresh -f compose.yaml -f compose.fresh-test.yaml --profile 
 docker compose -p pm_fresh -f compose.yaml -f compose.fresh-test.yaml down -v
 ```
 
-The last command deletes only the isolated project's volume. Multi-instance verification and scheduler restart recovery passed separately. Adversarial generator execution remains pending. FHIR cursor tests cover late inserts and equal simulated receipt times, not a transaction-consistent snapshot across requests.
+The last command deletes only the isolated project's volume. Multi-instance verification and scheduler restart recovery passed separately. Historical status at that revision; superseded by the final validation below.
 
 ## Final optimization regression — 28 November 2026
 
@@ -85,4 +85,27 @@ Reproduce from the project root (Windows CMD):
 docker compose --profile test run --build --rm -e RUN_HISTORY_BENCHMARK=1 -e "PYTEST_ADDOPTS=-s -k realistic_history" pytest
 ```
 
-The benchmark is opt-in. The other 180 tests were deselected in this run; the earlier 180-test regression result remains a separate result. A complete regression run after the rule-consolidation and benchmark changes is not established by this output.
+The benchmark is opt-in. The other 180 tests were deselected in this run; the earlier 180-test regression result remains a separate result. This historical result is superseded by the final regression below.
+
+## Final validation — 1–2 December 2026
+
+Fresh project `pm_final_validation`: new volume, healthy API/database, running scheduler, migration `e8f901a2b3c4`, 2 tenants, 3 clinicians, 20 patients/devices. **233 passed, 3 skipped, 1 warning in 7.76s**. The skipped tests are opt-in history benchmarks (one realistic history and two periodic history cases); the warning is Starlette TestClient deprecation. No new official FHIR validator run was performed after pagination changes; the earlier sample validation remains historical evidence.
+
+```cmd
+docker compose -p pm_final_validation -f compose.yaml -f compose.fresh-test.yaml up -d --build
+docker compose -p pm_final_validation -f compose.yaml -f compose.fresh-test.yaml --profile test run --build --rm pytest
+docker compose -p pm_final_validation -f compose.yaml -f compose.fresh-test.yaml down
+```
+
+Two-instance test: 2,010 persisted observations, 24 idempotency records, one low-SpO2 episode and creation audit, correct raw-data counts/sums in hourly and daily rollups, queue drained within 60 seconds. Scheduler restart preserved the same alert ID, one audit and zero pending jobs. Do not use the old restart fixture cleanup mode: it predates protected audit heads.
+
+```cmd
+docker compose -p pm_concurrency -f compose.yaml -f compose.concurrency.yaml up -d --build
+python -m scripts.multi_instance_test --batches 20 --batch-size 100
+docker compose -p pm_concurrency -f compose.yaml -f compose.concurrency.yaml down
+python -m scripts.validate_alert_visibility --confirm-local-synthetic
+```
+
+The authenticated visibility script passed with three accepted readings, alert visible 1.156 s after acceptance (1.250 s from request start), valid authenticated audit chain and role separation. This is normal-load evidence only. Full-scale reconnect and combined clinician targets failed; see PERFORMANCE.md. The corrected reconnect smoke test persisted all 37,000 observations. No full-scale rerun was performed due to disk limits.
+
+Feedback coverage: localized historical evaluation and opt-in history benchmarks; late/concurrent episode reconciliation and restart tests; shared configurable rule detection; clock-skew, UTC buckets and replay boundaries; written storage/retention/admission decisions; real restricted runtime HTTP and RLS tests. These are implementation and test evidence, not a claim of complete production readiness.

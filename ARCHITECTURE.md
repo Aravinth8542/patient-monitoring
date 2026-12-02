@@ -10,7 +10,7 @@ Periodic scheduler --queued alerts / missing data----|
 One-shot migration container --Alembic----------|
 ```
 
-Docker Compose defines `db`, `migrate`, `runtime-provision`, `seed`, `test-db-init`, `pytest`, `api`, and `scheduler`. Migrations must finish before the API and scheduler start. The database persists in the named `postgres_data` volume. This is a **single-instance API deployment**; no proxy or load balancer is included.
+Docker Compose defines `db`, `migrate`, `runtime-provision`, `seed`, `test-db-init`, `pytest`, `api`, and `scheduler`. Migrations must finish before the API and scheduler start. The database persists in the named `postgres_data` volume. This is a **single-container API deployment**; no proxy or load balancer is included.
 
 ## Ingestion and time semantics
 
@@ -42,7 +42,7 @@ The worker authorizes a job under a restricted alert processor role, locks the p
 
 ### Scheduler and missing-data optimization
 
-`ALERT_WORKERS` defaults to 1 (range 1–8). With multiple workers, jobs are grouped by tenant and patient; each group is processed sequentially, with independent transactions per job. Patient advisory locks coordinate competing instances. The processor pool permits eight connections without overflow.
+`ALERT_WORKERS` defaults to 1 (range 1–8). With multiple workers, jobs are grouped by tenant and patient; each group is processed sequentially, with independent transactions per job. Patient advisory locks coordinate competing instances. The scheduler processor pool is sized to its worker count, without overflow.
 
 For missing-data rules, the worker passes persisted due timestamps to `plan_rule`. The evaluator retrieves the nearest preceding and following timestamps, bounded by monitoring start and evaluation time. If every consecutive gap in this subset is strictly below the configured window and no valid alert overlaps the interval, it returns no changes. Additional readings can only shorten gaps. Otherwise the original localized evaluation expands context as needed and reconciles existing episodes. This does not replace the periodic no-data scan.
 
@@ -53,3 +53,13 @@ For missing-data rules, the worker passes persisted due timestamps to `plan_rule
 ## FHIR integration
 
 `GET /fhir/Observation` returns FHIR R4 Observation search results with authorization and cursor-based pagination. The synthetic exporter writes six Observation resources and one searchset Bundle for validation without exposing real patient data. The official validator results and caveats are in `VALIDATION.md`.
+
+## Admission and connection budgets
+
+`app/admission.py` admits requests before body parsing and database checkout. With default runtime pool 8 plus overflow 2, each API worker admits at most 10 active requests, at most 5 non-ingestion requests, and up to 100 waiting non-ingestion requests for 400 ms. Ingestion does not wait in this queue. Saturation returns 503 with Retry-After: 1; database checkout timeout is 2 seconds. Four API workers and four scheduler workers have a configured upper budget of 62 connections (40 runtime, 8 API owner, 8 API processor, 2 scheduler owner, 4 scheduler processor), excluding transient setup and monitoring. Live and backlog ingestion are not separately classified by the server.
+
+## Final security and historical evaluation
+
+Signed transaction-local tenant, staff and device contexts bind identity to backend PID and transaction ID. Device policies scope access to its patient/device; clinician rollup policies compute the readable patient set once per statement. Audit verification compares the chain to a protected private head, detecting tail deletion as well as interior tampering; a privileged administrator remains trusted. FHIR export has a dedicated audit action. FHIR pagination combines keyset ordering, receipt/insertion watermarks and insertion transaction visibility; legacy rows use timestamp fallback. Consent is rechecked on each page.
+
+Rate-of-change evaluation includes the forward influence window of late readings and separate baseline context; it expands only to affected episode boundaries as needed. Periodic missing-data evaluation uses indexed latest-reading retrieval, early due filtering and rechecks under the patient lock. Long continuous episodes can still require extended context. See PERFORMANCE.md for measured limits.

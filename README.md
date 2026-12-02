@@ -19,7 +19,7 @@ Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL 17, Docker Compo
 
 ## Quick start (Windows CMD)
 
-Prerequisites: Docker Desktop with Compose and a project `.env` file. Create `.env` from `.env.example`, replace placeholder credentials, and keep `.env` private. The database owner, restricted runtime and alert processor credentials (`ALERT_DATABASE_URL`) must be configured as required by the database migrations.
+Prerequisites: Docker Desktop with Compose and a project `.env` file. Create `.env` from `.env.example`, replace placeholder credentials, and keep `.env` private. Configure the owner and restricted runtime URLs, and add `ALERT_DATABASE_URL=postgresql+psycopg://patient_monitoring_alert_processor:YOUR_PASSWORD@127.0.0.1:5433/patient_monitoring` (replace the placeholder). The example file does not currently include this setting.
 
 ```cmd
 copy .env.example .env
@@ -79,11 +79,11 @@ python -m scripts.load_test --requests 200 --concurrency 5 --batch-size 50
 
 Use the default Compose pytest command to preserve test database routing. Provision synthetic load devices first with `python -m scripts.seed_load_devices` if needed. Keep `load-devices.json` and generated credential files private.
 
-**28 November 2026:** 175 tests passed on a fresh PostgreSQL volume; migrations, runtime provisioning, seed, test initialization and API health succeeded. Two API instances were separately verified with 2,010 persisted observations, one alert episode, one creation audit and correct hourly/daily counts and sums. Scheduler restart recovery was also verified. See [PERFORMANCE.md](PERFORMANCE.md) and [VALIDATION.md](VALIDATION.md).
+**Historical baseline (28 November 2026):** 175 tests passed on a fresh PostgreSQL volume; migrations, runtime provisioning, seed, test initialization and API health succeeded. Two API instances were separately verified with 2,010 persisted observations, one alert episode, one creation audit and correct hourly/daily counts and sums. Scheduler restart recovery was also verified. See [PERFORMANCE.md](PERFORMANCE.md) and [VALIDATION.md](VALIDATION.md).
 
-**Final regression:** 180 passed, 1 warning in 4.99s after scheduler and missing-data optimizations. The five added tests exercise fast-path and fallback decisions using mocked queries. The final revision has not yet been rerun on a fresh volume. `ALERT_WORKERS` defaults to 1 and accepts 1–8.
+**Final regression:** 233 passed, 3 skipped, 1 warning in 7.76s on a new Compose volume; migration head `e8f901a2b3c4`, seed counts 2 tenants, 3 clinicians, 20 patients and 20 devices. Authenticated alert visibility was 1.156 seconds after acceptance at normal load. `ALERT_WORKERS` defaults to 1 (1–8); measured scale tests used `ALERT_WORKERS=4` and `WEB_CONCURRENCY=4`.
 
-**Test clock:** Set `TEST_MODE=1` for the API to interpret `X-Test-Now` (ISO-8601) as effective server time for request processing. In normal mode, the scheduler independently evaluates missing-data alerts every 300 seconds. In test mode, `GET /v1/patients/{patient_id}/alerts` with `X-Test-Now` also performs a patient-scoped missing-data evaluation before reading alerts. This is a deterministic replay accommodation, not a production GET side effect. The scheduler itself uses real time and does not inherit a request header. Restore `TEST_MODE=0` after replay testing.
+**Test clock:** Set `TEST_MODE=1` for the API to interpret `X-Test-Now` (ISO-8601) as effective server time for request processing. In normal mode, the scheduler independently evaluates missing-data alerts every 300 seconds. In test mode, `GET /v1/patients/{patient_id}/alerts` with `X-Test-Now` also processes eligible queued measurements and performs a patient-scoped missing-data evaluation before reading alerts. This is a deterministic replay accommodation, not a production GET side effect. The scheduler itself uses real time and does not inherit a request header. Restore `TEST_MODE=0` after replay testing.
 
 **AI coding tools:** ChatGPT was used to assist with architecture discussion, code review, debugging, test design, and documentation. Generated suggestions were integrated and verified using local tests and manual checks. The author remains responsible for the implementation and should be able to explain and modify it in the follow-up session.
 
@@ -91,10 +91,10 @@ See [VALIDATION.md](VALIDATION.md) for the reported FHIR validator results and r
 
 ## Scope and limitations
 
-**FHIR pagination concurrency limitation:** Cursor-based pagination prevents skipping or repeating existing observations when late data arrives. Receipt-time and insertion-time watermarks exclude ordinary late uploads, including uploads with identical simulated receipt timestamps. However, an observation inserted before the first page but committed afterward may appear on a subsequent page. The implementation does not provide a transaction-consistent snapshot across page requests.
+**FHIR pagination concurrency limitation:** Cursor-based pagination prevents skipping or repeating existing observations when late data arrives. Receipt-time and insertion-time watermarks exclude ordinary late uploads, including uploads with identical simulated receipt timestamps. Insertion transaction IDs and PostgreSQL snapshot visibility also exclude newly inserted rows from transactions not visible on the first page. Legacy rows without insertion IDs retain the timestamp-watermark fallback. This is a stable insertion view, not a general historical MVCC snapshot of mutable data; authorization is checked on each page. Restart old cursors after upgrading.
 
 **Future-dated observations:** Readings up to five minutes ahead of server time are accepted to accommodate minor device clock skew. These readings immediately contribute to aggregates but are excluded from alert evaluation until their effective timestamps. Delaying aggregation would require additional scheduled recalculation, while rejecting all future readings could discard valid data. The current approach is an intentional trade-off.
 
 ### Performance and production scope
 
-See [PERFORMANCE.md](PERFORMANCE.md) for measured results, unmet targets and proposed retention/backpressure strategy. Default Compose uses one API instance; the isolated two-instance configuration verifies shared database correctness, not production load balancing. Consent revocation blocks access and new ingestion; it is not physical deletion. A production retention and erasure policy remains to be implemented.
+See [PERFORMANCE.md](PERFORMANCE.md) for measured results, unmet targets and proposed retention/backpressure strategy. Default Compose uses one API container; set `WEB_CONCURRENCY=4` and `ALERT_WORKERS=4` for the measured configuration; the isolated two-instance configuration verifies shared database correctness, not production load balancing. Consent revocation blocks access and new ingestion; it is not physical deletion. A production retention and erasure policy remains to be implemented.

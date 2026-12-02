@@ -19,7 +19,7 @@ The ingestion route does **not** run the complete time-only missing-data scan. T
 ## Alerting and simulated time
 
 - Normal operation: the scheduler polls pending jobs continuously while work completes, sleeping one second when no work completes and runs a missing-data check every 300 seconds, without requiring HTTP requests. Normal GET alerts reads persisted alerts.
-- TEST_MODE: API routes can use `X-Test-Now` as the effective server time. The **subsequently applied scoped replay patch** also evaluates the requested patient's missing-data state before GET alerts returns, when TEST_MODE is enabled and the header is present. This is a deliberate test-replay behavior, not a normal production GET side effect.
+- TEST_MODE: API routes can use `X-Test-Now` as the effective server time. The scoped replay path also processes eligible queued measurements and evaluates the requested patient's missing-data state before GET alerts returns, when TEST_MODE is enabled and the header is present. This is a deliberate test-replay behavior, not a normal production GET side effect.
 - `pending_alert_processor` uses `episode_evaluator`, `episode_queries`, `episode_detection`, `episode_reconciliation`, `episode_persistence` and `system_alert_audit` to process durable jobs. The periodic `no_data_alerts` evaluator uses the same patient lock and records creation audits.
 
 ## Runtime containers
@@ -43,3 +43,7 @@ The routers, services, Compose configuration and Alembic migrations are authorit
 ## Scheduler optimization
 
 The scheduler sleeps one second only when no jobs complete. `ALERT_WORKERS` defaults to 1 and supports 1–8 workers, grouping jobs by tenant/patient with one transaction per job. The missing-data evaluator reuses persisted due timestamps plus nearest boundaries; it skips the full context query only when all gaps are below the threshold and no existing alert overlaps. Otherwise it runs the original reconciliation path. See ARCHITECTURE.md.
+
+## Final request admission and evaluation
+
+`app/admission.py` bounds active HTTP requests and asynchronous staff waiting per Uvicorn worker. `app/database.py` separates owner, runtime and alert processor pools, checks restricted roles and uses a two-second checkout timeout. `app/main.py` maps pool timeout to retryable 503. Optional ingestion and clinician profiling remain in source and were disabled for final measurements. `episode_queries.rate_context` separates rate baselines from affected episode reconciliation; periodic missing-data processing filters due patients and rechecks under lock. The final FHIR router uses insertion transaction visibility and records dedicated export audits. See ARCHITECTURE.md and PERFORMANCE.md for limits and measured configuration.
