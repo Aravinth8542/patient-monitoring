@@ -109,7 +109,7 @@ def search_observations(
         db_snapshot, inserted_snapshot = db.execute(
             text("SELECT statement_timestamp(), clock_timestamp()")
         ).one()
-        snapshot = max(db_snapshot, now) if settings.test_mode else db_snapshot
+        snapshot = now if settings.test_mode else db_snapshot
         last_time = last_id = None
 
     filters = [
