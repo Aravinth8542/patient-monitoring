@@ -3,6 +3,7 @@ from fastapi import FastAPI, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from app.admission import RequestAdmission
+from app.clinician_profile import ClinicianProfile
 from app.config import settings
 from app.clock import get_current_time
 from app.routers.ingestion import router as ingestion_router
@@ -21,6 +22,8 @@ app = FastAPI(
 )
 
 app.add_middleware(RequestAdmission, capacity=settings.runtime_pool_size + settings.runtime_max_overflow)
+
+app.add_middleware(ClinicianProfile)
 
 @app.exception_handler(PoolTimeoutError)
 async def database_pool_exhausted(request: Request, exc: PoolTimeoutError):

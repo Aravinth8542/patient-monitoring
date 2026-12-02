@@ -1,4 +1,5 @@
 """Clinician-only, consent-aware reads of effective-time summary buckets."""
+from app.clinician_profile import stage
 from datetime import datetime
 from uuid import UUID
 
@@ -41,10 +42,11 @@ def _list_aggregates(
     if start is not None and end is not None and start >= end:
         raise HTTPException(status_code=422, detail="invalid_time_range")
 
-    allowed = db.execute(text("""SELECT 1 FROM public.patients p
-        WHERE p.id=:patient AND p.tenant_id=:tenant AND p.consent_active=true
-          AND public.app_staff_can_read(p.id)"""),
-        {"patient": patient_id, "tenant": staff.tenant_id}).scalar_one_or_none()
+    with stage('patient_authorization'):
+        allowed = db.execute(text("""SELECT 1 FROM public.patients p
+            WHERE p.id=:patient AND p.tenant_id=:tenant AND p.consent_active=true
+              AND public.app_staff_can_read(p.id)"""),
+            {"patient": patient_id, "tenant": staff.tenant_id}).scalar_one_or_none()
     if allowed is None:
         raise HTTPException(status_code=404, detail="patient_not_found")
 
@@ -62,18 +64,21 @@ def _list_aggregates(
         conditions.append("type = :kind")
         params["kind"] = observation_type
     where_clause = " AND ".join(conditions)
-    rows = db.execute(text(f"""SELECT {_COLUMNS} FROM {table}
-        WHERE {where_clause}
-        ORDER BY bucket_start DESC, type ASC LIMIT :limit"""), params).mappings().all()
+    with stage('query_fetch'):
+        rows = db.execute(text(f"""SELECT {_COLUMNS} FROM {table}
+            WHERE {where_clause}
+            ORDER BY bucket_start DESC, type ASC LIMIT :limit"""), params).mappings().all()
 
-    if db.execute(text("SELECT public.app_staff_assigned(:patient)"),
-                  {"patient": patient_id}).scalar_one():
-        db.execute(text("SELECT public.app_record_staff_audit(:patient, 'patient_aggregates_read', :now)"),
-                   {"patient": patient_id, "now": now})
-    else:
-        db.execute(text("SELECT public.app_record_emergency_read(:patient, :now)"),
-                   {"patient": patient_id, "now": now})
-    db.commit()  # Audit is durable before returning protected measurements.
+    with stage('audit'):
+        if db.execute(text("SELECT public.app_staff_assigned(:patient)"),
+                      {"patient": patient_id}).scalar_one():
+            db.execute(text("SELECT public.app_record_staff_audit(:patient, 'patient_aggregates_read', :now)"),
+                       {"patient": patient_id, "now": now})
+        else:
+            db.execute(text("SELECT public.app_record_emergency_read(:patient, :now)"),
+                       {"patient": patient_id, "now": now})
+    with stage("commit"):
+        db.commit()  # Audit is durable before returning protected measurements.
     return {"patient_id": patient_id, "granularity": granularity,
             "aggregates": [dict(row) for row in rows]}
 

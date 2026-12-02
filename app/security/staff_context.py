@@ -1,4 +1,5 @@
 """Authenticate staff through a narrowly granted PostgreSQL SECURITY DEFINER function."""
+from app.clinician_profile import stage
 import hashlib
 from datetime import datetime
 from dataclasses import dataclass
@@ -43,20 +44,22 @@ def require_staff_context(
 
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    row = db.execute(
-        text(
-            "SELECT staff_id, tenant_id, staff_role "
-            "FROM public.app_authorize_staff(:digest)"
-        ),
-        {"digest": digest},
-    ).one_or_none()
+    with stage('staff_auth'):
+        row = db.execute(
+            text(
+                "SELECT staff_id, tenant_id, staff_role "
+                "FROM public.app_authorize_staff(:digest)"
+            ),
+            {"digest": digest},
+        ).one_or_none()
 
     if row is None:
         raise HTTPException(status_code=401, detail="invalid_staff_credentials")
 
     # PostgreSQL independently gates this transaction-local override.
-    db.execute(text("SELECT set_config('app.test_authorization_now', :value, true)"),
-               {"value": now.isoformat() if settings.test_mode else ""})
+    with stage('staff_context'):
+        db.execute(text("SELECT set_config('app.test_authorization_now', :value, true)"),
+                   {"value": now.isoformat() if settings.test_mode else ""})
 
     return StaffIdentity(
         id=row.staff_id,

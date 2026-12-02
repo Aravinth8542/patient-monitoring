@@ -1,4 +1,5 @@
 """Clinician alert listing and audited lifecycle transitions."""
+from app.clinician_profile import stage
 from datetime import datetime
 from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -18,33 +19,37 @@ def list_patient_alerts(patient_id: UUID, staff: StaffIdentity = Depends(require
                         x_test_now: str | None = Header(default=None, alias="X-Test-Now")):
     if staff.role != 'clinician':
         raise HTTPException(status_code=403, detail='clinician_role_required')
-    patient = db.execute(text('''SELECT 1 FROM patients WHERE id=:patient AND tenant_id=:tenant
-        AND consent_active=true AND public.app_staff_can_read(id)'''),
-        {'patient':patient_id,'tenant':staff.tenant_id}).scalar_one_or_none()
+    with stage('patient_authorization'):
+        patient = db.execute(text('''SELECT 1 FROM patients WHERE id=:patient AND tenant_id=:tenant
+            AND consent_active=true AND public.app_staff_can_read(id)'''),
+            {'patient':patient_id,'tenant':staff.tenant_id}).scalar_one_or_none()
     if patient is None:
         raise HTTPException(status_code=404, detail='patient_not_found')
-    process_replay_measurements(now, x_test_now is not None, staff.tenant_id, patient_id)
-    evaluate_replay_no_data(now, x_test_now is not None, staff.tenant_id, patient_id)
-    rows = db.execute(text('''SELECT id,rule,severity,status,episode_start,created_at,
-    acknowledged_at,acknowledged_by,resolved_at,resolved_by,
-    retracted_at,retraction_reason FROM alerts
-    WHERE tenant_id=:tenant AND patient_id=:patient ORDER BY episode_start DESC,id DESC'''),
-    {'tenant':staff.tenant_id,'patient':patient_id}).mappings().all()
-    if db.execute(
-        text("SELECT public.app_staff_assigned(:patient)"),
-        {"patient": patient_id},
-        ).scalar_one():
-        db.execute(
-            text("SELECT public.app_record_staff_audit(:patient, 'patient_alerts_read', :now)"),
-            {"patient": patient_id, "now": now},
-        )
-    else:
-        db.execute(
-            text("SELECT public.app_record_emergency_read(:patient, :now)"),
-            {"patient": patient_id, "now": now},
-        )
-
-    db.commit()
+    with stage('replay'):
+        process_replay_measurements(now, x_test_now is not None, staff.tenant_id, patient_id)
+        evaluate_replay_no_data(now, x_test_now is not None, staff.tenant_id, patient_id)
+    with stage('query_fetch'):
+        rows = db.execute(text('''SELECT id,rule,severity,status,episode_start,created_at,
+        acknowledged_at,acknowledged_by,resolved_at,resolved_by,
+        retracted_at,retraction_reason FROM alerts
+        WHERE tenant_id=:tenant AND patient_id=:patient ORDER BY episode_start DESC,id DESC'''),
+        {'tenant':staff.tenant_id,'patient':patient_id}).mappings().all()
+    with stage('audit_and_commit'):
+        if db.execute(
+            text("SELECT public.app_staff_assigned(:patient)"),
+            {"patient": patient_id},
+            ).scalar_one():
+            db.execute(
+                text("SELECT public.app_record_staff_audit(:patient, 'patient_alerts_read', :now)"),
+                {"patient": patient_id, "now": now},
+            )
+        else:
+            db.execute(
+                text("SELECT public.app_record_emergency_read(:patient, :now)"),
+                {"patient": patient_id, "now": now},
+            )
+    
+        db.commit()
     return {'alerts': [dict(row) for row in rows]}
 
 def _transition(alert_id: UUID, action: str, staff: StaffIdentity, db: Session, now: datetime):
