@@ -197,3 +197,45 @@ def test_ingestion_reconciliation_uses_tenant_window(db_session):
                                                   Alert.rule == 'no_data'))
     db_session.refresh(alert)
     assert alert.status == 'retracted'
+
+
+def test_periodic_skips_lock_for_recent_reading(db_session, monkeypatch):
+    tenant, patient, device = setup_patient(db_session)
+    patient.monitoring_started_at = T
+    add_reading(db_session, tenant, patient, device, 23 * 60, 'spo2', 98)
+    db_session.flush()
+    def unexpected_lock(*args):
+        raise AssertionError('Non-due patient must not be locked')
+    monkeypatch.setattr('app.services.no_data_alerts.lock_patient', unexpected_lock)
+    assert evaluate_no_data_alerts(db_session, T + timedelta(hours=24),
+                                   tenant_id=tenant.id, patient_id=patient.id) == 0
+
+
+def test_periodic_latest_reading_respects_both_timestamps(db_session):
+    tenant, patient, device = setup_patient(db_session)
+    patient.monitoring_started_at = T
+    add_reading(db_session, tenant, patient, device, 0, 'spo2', 98)
+    add_reading(db_session, tenant, patient, device, 23 * 60, 'spo2', 98)
+    add_reading(db_session, tenant, patient, device, 25 * 60, 'spo2', 98)
+    db_session.flush()
+    delayed = db_session.scalar(select(Observation).where(
+        Observation.device_id == device.id,
+        Observation.effective_at == T + timedelta(hours=23)))
+    delayed.received_at = T + timedelta(hours=25)
+    db_session.flush()
+    assert evaluate_no_data_alerts(db_session, T + timedelta(hours=24),
+                                   tenant_id=tenant.id, patient_id=patient.id) == 1
+    alert = db_session.scalar(select(Alert).where(Alert.patient_id == patient.id))
+    assert alert.episode_start == T
+
+
+def test_periodic_rechecks_consent_after_lock(db_session, monkeypatch):
+    tenant, patient, device = setup_patient(db_session)
+    patient.monitoring_started_at = T
+    db_session.flush()
+    def revoke_before_recheck(db, tenant_id, patient_id):
+        patient.consent_active = False
+        db.flush()
+    monkeypatch.setattr('app.services.no_data_alerts.lock_patient', revoke_before_recheck)
+    assert evaluate_no_data_alerts(db_session, T + timedelta(hours=24),
+                                   tenant_id=tenant.id, patient_id=patient.id) == 0
