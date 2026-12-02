@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import re
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -22,6 +23,7 @@ CODE_TO_KIND = {v[0]: k for k, v in CODES.items()}
 CODE_TO_KIND["59408-5"] = "spo2"  # accepted alternate LOINC for pulse oximetry
 CODE_TO_KIND.update({"symptom-score": "symptom_score", "medication-taken": "medication_taken"})
 MAX_PAGE = 100
+MAX_CURSOR = 8192
 
 
 def _date_filters(raw_dates):
@@ -47,7 +49,7 @@ def _encode_cursor(payload):
 
 def _decode_cursor(cursor):
     try:
-        if len(cursor) > 2048:
+        if len(cursor) > MAX_CURSOR:
             raise ValueError()
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         value = json.loads(raw)
@@ -65,7 +67,7 @@ def search_observations(
     code: str | None = Query(default=None),
     count: int = Query(default=50, ge=1, le=MAX_PAGE, alias="_count"),
     sort: str = Query(default="date", alias="_sort"),
-    cursor: str | None = Query(default=None, max_length=2048, alias="_cursor"),
+    cursor: str | None = Query(default=None, max_length=MAX_CURSOR, alias="_cursor"),
     staff: StaffIdentity = Depends(require_staff_context),
     db: Session = Depends(get_runtime_db),
     now: datetime = Depends(get_current_time),
@@ -86,7 +88,7 @@ def search_observations(
 
     signature = {
         "patient": str(patient), "tenant": str(staff.tenant_id),
-        "staff": str(staff.id), "code": code, "date": [(p, d.isoformat()) for p, d in bounds],
+        "staff": str(staff.id), "code": code, "date": [[p, d.isoformat()] for p, d in bounds],
         "sort": sort, "count": count,
     }
     if cursor:
@@ -96,6 +98,17 @@ def search_observations(
         try:
             snapshot = datetime.fromisoformat(state["snapshot"])
             inserted_snapshot = datetime.fromisoformat(state["inserted_snapshot"])
+            tx_snapshot = state["tx_snapshot"]
+            own_xid = state["own_xid"]
+            if not isinstance(tx_snapshot, str) or not re.fullmatch(r"[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?", tx_snapshot):
+                raise ValueError()
+            low, high, active = tx_snapshot.split(":")
+            low, high = int(low), int(high)
+            ids = [int(x) for x in active.split(",")] if active else []
+            if not 0 < low <= high < 2**64 or ids != sorted(set(ids)) or any(not low <= x < high for x in ids):
+                raise ValueError()
+            if own_xid is not None and (not isinstance(own_xid, str) or not own_xid.isdecimal() or not 0 < int(own_xid) < 2**64):
+                raise ValueError()
             last_time = datetime.fromisoformat(state["last_time"])
             last_id = UUID(state["last_id"])
             if snapshot.tzinfo is None or inserted_snapshot.tzinfo is None or last_time.tzinfo is None:
@@ -106,8 +119,8 @@ def search_observations(
         # Production uses database time for a stable receipt-time watermark.
         # During replay, receipt timestamps may be simulated in the future;
         # include observations received by the requested test time.
-        db_snapshot, inserted_snapshot = db.execute(
-            text("SELECT statement_timestamp(), clock_timestamp()")
+        db_snapshot, inserted_snapshot, tx_snapshot, own_xid = db.execute(
+            text("SELECT statement_timestamp(), clock_timestamp(), pg_current_snapshot()::text, pg_current_xact_id_if_assigned()::text")
         ).one()
         snapshot = now if settings.test_mode else db_snapshot
         last_time = last_id = None
@@ -117,6 +130,9 @@ def search_observations(
         Observation.patient_id == patient,
         Observation.received_at <= snapshot,
         Observation.inserted_at <= inserted_snapshot,
+        text("""(observations.insertion_xid IS NULL
+            OR observations.insertion_xid = CAST(:fhir_own_xid AS xid8)
+            OR pg_visible_in_snapshot(observations.insertion_xid, CAST(:fhir_tx_snapshot AS pg_snapshot)))""").bindparams(fhir_own_xid=own_xid, fhir_tx_snapshot=tx_snapshot),
     ]
     if code:
         filters.append(Observation.type == CODE_TO_KIND[code])
@@ -144,6 +160,7 @@ def search_observations(
         next_state = {
             "v": 1, "q": signature, "snapshot": snapshot.isoformat(),
             "inserted_snapshot": inserted_snapshot.isoformat(),
+            "tx_snapshot": tx_snapshot, "own_xid": own_xid,
             "last_time": last.effective_at.isoformat(), "last_id": str(last.id),
         }
         # Use the incoming request's URL and preserve all filters.
