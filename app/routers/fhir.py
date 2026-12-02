@@ -151,8 +151,7 @@ def search_observations(
         bundle["link"].append({"relation": "next", "url": next_url})
     if db.execute(text("SELECT public.app_staff_assigned(:patient)"),
                   {"patient": patient}).scalar_one():
-        # Existing permitted action; dedicated FHIR audit action is a later migration.
-        db.execute(text("SELECT public.app_record_staff_audit(:patient, 'patient_metadata_read', :now)"),
+        db.execute(text("SELECT public.app_record_staff_audit(:patient, 'patient_fhir_export', :now)"),
                    {"patient": patient, "now": now})
     else:
         db.execute(text("SELECT public.app_record_emergency_read(:patient, :now)"),

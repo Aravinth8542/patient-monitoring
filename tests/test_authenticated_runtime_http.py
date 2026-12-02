@@ -129,6 +129,9 @@ def test_real_rollups_and_fhir(runtime_case):
             assert len(r.json()['entry']) == 3
     assert client.get('/fhir/Observation', params={'patient':str(c['patient'])}, headers=headers(c,'auditor')).status_code == 403
 
+    with c['owner'].connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM audit_events WHERE patient_id=:id AND action='patient_fhir_export'"), {'id':c['patient']}).scalar_one() == 1
+
 
 def test_real_alert_lifecycle(runtime_case):
     c, client = runtime_case
@@ -192,3 +195,12 @@ def test_real_auditor_access(runtime_case):
     for path in ('/v1/audit/events','/v1/audit/verify'):
         assert client.get(path, headers=headers(c,'clinician')).status_code == 403
     assert client.get(patient_path(c)+'/alerts', headers=h).status_code == 403
+
+
+def test_validation_does_not_echo_input(runtime_case):
+    c, client = runtime_case
+    marker = 'private-invalid-patient-value'
+    response = client.get('/fhir/Observation', params={'patient': marker}, headers=headers(c,'clinician'))
+    assert response.status_code == 422
+    assert marker not in response.text
+    assert response.json() == {'detail': 'request_validation_failed'}

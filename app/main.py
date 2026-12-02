@@ -1,6 +1,7 @@
 from datetime import datetime
 from fastapi import FastAPI, Depends, Request
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from app.admission import RequestAdmission
 from app.clinician_profile import ClinicianProfile
@@ -24,6 +25,12 @@ app = FastAPI(
 app.add_middleware(RequestAdmission, capacity=settings.runtime_pool_size + settings.runtime_max_overflow)
 
 app.add_middleware(ClinicianProfile)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Do not echo raw input, custom validator messages or context values.
+    return JSONResponse(status_code=422, content={"detail": "request_validation_failed"})
+
 
 @app.exception_handler(PoolTimeoutError)
 async def database_pool_exhausted(request: Request, exc: PoolTimeoutError):
