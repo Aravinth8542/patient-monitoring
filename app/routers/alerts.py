@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.clock import get_current_time
 from app.database import get_runtime_db
 from app.security.staff_context import StaffIdentity, require_staff_context
-from app.services.test_mode_no_data import evaluate_replay_no_data
+from app.services.test_mode_no_data import evaluate_replay_no_data, process_replay_measurements
 
 router = APIRouter(prefix='/v1', tags=['Alerts'])
 
@@ -23,6 +23,7 @@ def list_patient_alerts(patient_id: UUID, staff: StaffIdentity = Depends(require
         {'patient':patient_id,'tenant':staff.tenant_id}).scalar_one_or_none()
     if patient is None:
         raise HTTPException(status_code=404, detail='patient_not_found')
+    process_replay_measurements(now, x_test_now is not None, staff.tenant_id, patient_id)
     evaluate_replay_no_data(now, x_test_now is not None, staff.tenant_id, patient_id)
     rows = db.execute(text('''SELECT id,rule,severity,status,episode_start,created_at,
     acknowledged_at,acknowledged_by,resolved_at,resolved_by,

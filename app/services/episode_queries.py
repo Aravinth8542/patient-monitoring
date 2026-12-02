@@ -26,7 +26,7 @@ def measurement_context(db, tenant_id, patient_id, rule, first, last, now, *, ch
     gap = timedelta(minutes=int(rule.get('max_gap_minutes', rule['min_duration_minutes']) if sustained else rule['window_minutes']))
     base = select(O.effective_at, O.id, O.value).where(
         O.tenant_id == tenant_id, O.patient_id == patient_id,
-        O.type == rule['metric'], O.value.is_not(None), O.effective_at <= now)
+        O.type == rule['metric'], O.value.is_not(None), O.received_at <= now, O.effective_at <= now)
     def normal(row):
         return sustained and not _compare(row.value, rule['op'], Decimal(str(rule['value'])))
     middle = list(db.execute(base.where(O.effective_at >= first, O.effective_at <= last)
@@ -65,7 +65,7 @@ def missing_boundaries(db, tenant_id, patient_id, first, last, monitoring_start,
         raise ValueError('invalid affected interval')
     base = select(O.effective_at).where(O.tenant_id == tenant_id,
         O.patient_id == patient_id, O.effective_at >= monitoring_start,
-        O.effective_at <= now)
+        O.effective_at <= now, O.received_at <= now)
     previous = db.execute(base.where(O.effective_at < first).order_by(O.effective_at.desc()).limit(1)).scalar_one_or_none()
     following = db.execute(base.where(O.effective_at > last).order_by(O.effective_at).limit(1)).scalar_one_or_none()
     return previous or monitoring_start, following or now, following
@@ -73,7 +73,7 @@ def missing_boundaries(db, tenant_id, patient_id, first, last, monitoring_start,
 
 def missing_context(db, tenant_id, patient_id, first, last, monitoring_start, now):
     start, end, following = missing_boundaries(db, tenant_id, patient_id, first, last, monitoring_start, now)
-    base = select(O.effective_at).where(O.tenant_id == tenant_id, O.patient_id == patient_id)
+    base = select(O.effective_at).where(O.tenant_id == tenant_id, O.patient_id == patient_id, O.received_at <= now)
     times = list(db.execute(base.where(O.effective_at >= first, O.effective_at <= last).distinct().order_by(O.effective_at)).scalars())
     if following is not None:
         times.append(following)
@@ -94,7 +94,7 @@ def rate_context(db, tenant_id, patient_id, rule, first, last, now):
     window = timedelta(minutes=int(rule['window_minutes']))
     base = select(O.effective_at, O.id, O.value).where(
         O.tenant_id == tenant_id, O.patient_id == patient_id,
-        O.type == rule['metric'], O.value.is_not(None), O.effective_at <= now)
+        O.type == rule['metric'], O.value.is_not(None), O.received_at <= now, O.effective_at <= now)
 
     def fetch(left, right):
         return [Reading(r.effective_at, rule['metric'], r.value)

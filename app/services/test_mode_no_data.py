@@ -20,3 +20,25 @@ def evaluate_replay_no_data(now: datetime, has_test_header: bool,
     with SessionLocal() as db:
         evaluate_no_data_alerts(db, now, tenant_id=tenant_id, patient_id=patient_id)
         db.commit()
+
+
+def process_replay_measurements(now: datetime, has_test_header: bool,
+                                tenant_id: UUID, patient_id: UUID) -> None:
+    """Discover only this authorized patient's jobs; execute as the processor role."""
+    if not settings.test_mode or not has_test_header:
+        return
+    from sqlalchemy import select
+    from app.database import open_alert_session
+    from app.models.pending_alert_evaluation import PendingAlertEvaluation as Job
+    from app.services.pending_alert_processor import process_job
+
+    # The existing replay owner connection is used for scoped discovery only.
+    # Each job is authorized again under the restricted processor role.
+    with SessionLocal() as db:
+        ids = list(db.scalars(select(Job.id).where(
+            Job.tenant_id == tenant_id, Job.patient_id == patient_id,
+            Job.evaluation_now <= now).order_by(Job.created_at, Job.id)))
+    for job_id in ids:
+        with open_alert_session() as db:
+            process_job(db, job_id, tenant_id, patient_id, now)
+            db.commit()

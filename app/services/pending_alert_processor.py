@@ -27,7 +27,7 @@ def process_job(db, job_id, tenant_id, patient_id, now):
         Observation.id.in_(job.observation_ids))).all()
     if {r.id for r in rows} != set(job.observation_ids):
         raise ValueError('queued observations missing')
-    due = [r for r in rows if r.effective_at <= now]
+    due = [r for r in rows if r.effective_at <= now and r.received_at <= now]
     if not due:
         return False
     patient = db.get(Patient, patient_id)
@@ -44,7 +44,7 @@ def process_job(db, job_id, tenant_id, patient_id, now):
             apply_changes(db, tenant_id, patient_id, rule['id'], changes, now,
                           audit=record_system_alert_audit, affected_readings=evidence,
                           baseline_window=baseline_window)
-    remaining = [r.id for r in rows if r.effective_at > now]
+    remaining = [r.id for r in rows if r.effective_at > now or r.received_at > now]
     if remaining:
         job.observation_ids = remaining
     else:
