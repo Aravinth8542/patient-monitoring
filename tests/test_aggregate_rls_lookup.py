@@ -51,8 +51,8 @@ def test_aggregate_rls_direct_runtime(runtime_case):
         with runtime.begin() as conn:
             conn.execute(text('SELECT public.app_authorize_device(:id,:digest)'),
                          {'id': c['device'], 'digest': hash_device_token(c['tokens']['device'])})
-            # Existing device policy is tenant-wide for aggregate SELECT.
-            visible(conn, [c['patient'], c['emergency']])
+            # Device context is limited to its own patient.
+            visible(conn, [c['patient']])
         for table in TABLES:
             with pytest.raises(DBAPIError) as exc:
                 with runtime.begin() as conn:
@@ -75,6 +75,31 @@ def test_aggregate_rls_direct_runtime(runtime_case):
             # New statement in same transaction must see revoked consent.
             visible(conn, [])
         with runtime.begin() as conn:
+            visible(conn, [])
+    finally:
+        runtime.dispose()
+
+
+def test_staff_context_cannot_become_device(runtime_case):
+    c, client = runtime_case
+    assert upload(c, client).status_code == 200
+    runtime = create_engine(settings.runtime_database_url)
+    try:
+        with runtime.begin() as conn:
+            authorize(conn, c, 'auditor')
+            conn.execute(text("SELECT set_config('app.staff_signature','',true), set_config('app.device_id',:d,true), set_config('app.device_signature','forged',true)"), {'d':str(c['device'])})
+            assert conn.execute(text('SELECT public.app_current_device()')).scalar_one() is None
+            for table in ('patients','observations','devices','staff_users','care_team_memberships','ingestion_requests'):
+                assert conn.execute(text(f'SELECT count(*) FROM public.{table}')).scalar_one() == 0
+            visible(conn, [])
+        with runtime.begin() as conn:
+            conn.execute(text('SELECT public.app_authorize_device(:id,:digest)'), {'id':c['device'],'digest':hash_device_token(c['tokens']['device'])})
+            assert conn.execute(text('SELECT public.app_current_device()')).scalar_one() == c['device']
+            assert conn.execute(text('SELECT id FROM public.patients')).scalars().all() == [c['patient']]
+            assert conn.execute(text('SELECT id FROM public.devices')).scalars().all() == [c['device']]
+            assert conn.execute(text('SELECT count(*) FROM public.staff_users')).scalar_one() == 0
+            conn.execute(text('SELECT public.app_authorize_device(:id,:digest)'), {'id':c['device'],'digest':'wrong'})
+            assert conn.execute(text('SELECT public.app_current_device()')).scalar_one() is None
             visible(conn, [])
     finally:
         runtime.dispose()
