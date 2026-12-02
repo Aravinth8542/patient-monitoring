@@ -158,9 +158,9 @@ def test_real_break_glass_and_expiry(runtime_case):
     assert client.post(patient_path(c,'other')+'/break-glass', json=body, headers=h).status_code == 404
     assert client.post(path+'/break-glass', json=body, headers=h).status_code == 200
     assert client.get(path, headers=h).status_code == 200
-    with c['owner'].begin() as conn:
-        conn.execute(text("UPDATE break_glass_grants SET expires_at=clock_timestamp()-interval '1 second' WHERE patient_id=:id"), {'id':c['emergency']})
-    assert client.get(path, headers=h).status_code == 404
+    for minutes, status in ((14, 200), (15, 404), (16, 404), (-1, 404)):
+        shifted = dict(h, **{'X-Test-Now': (NOW + timedelta(minutes=minutes)).isoformat()})
+        assert client.get(path, headers=shifted).status_code == status
     with c['owner'].connect() as conn:
         actions = conn.execute(text('SELECT action FROM audit_events WHERE patient_id=:id'), {'id':c['emergency']}).scalars().all()
         assert 'break_glass_granted' in actions and 'patient_emergency_read' in actions

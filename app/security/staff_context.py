@@ -1,5 +1,6 @@
 """Authenticate staff through a narrowly granted PostgreSQL SECURITY DEFINER function."""
 import hashlib
+from datetime import datetime
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -9,6 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_runtime_db
+from app.clock import get_current_time
+from app.config import settings
 
 bearer_scheme = HTTPBearer(auto_error=False, scheme_name="StaffBearer")
 
@@ -23,6 +26,7 @@ class StaffIdentity:
 def require_staff_context(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_runtime_db),
+    now: datetime = Depends(get_current_time),
 ) -> StaffIdentity:
     if credentials is None:
         raise HTTPException(status_code=401, detail="invalid_staff_credentials")
@@ -49,6 +53,10 @@ def require_staff_context(
 
     if row is None:
         raise HTTPException(status_code=401, detail="invalid_staff_credentials")
+
+    # PostgreSQL independently gates this transaction-local override.
+    db.execute(text("SELECT set_config('app.test_authorization_now', :value, true)"),
+               {"value": now.isoformat() if settings.test_mode else ""})
 
     return StaffIdentity(
         id=row.staff_id,
