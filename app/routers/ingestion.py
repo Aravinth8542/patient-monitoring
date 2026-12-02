@@ -1,5 +1,8 @@
 """Batch ingestion with device authentication and request idempotency."""
 import hashlib
+import os
+import logging
+from time import perf_counter
 import json
 from datetime import datetime, timezone
 from uuid import UUID
@@ -59,6 +62,17 @@ def ingest_observations(
 
     _tenant: UUID = Depends(require_device_context),
 ):
+    profiling = os.getenv("INGESTION_PROFILE") == "1"
+    timings = {}
+    started = last = perf_counter()
+
+    def mark(stage):
+        nonlocal last
+        if profiling:
+            now = perf_counter()
+            timings[stage] = round((now - last) * 1000, 2)
+            last = now
+
     # Capture once, before database lookups, for the entire batch.
     # Database authenticates token and establishes an unforgeable tenant context
     # before any table read. RLS stays active for the rest of the transaction.
@@ -70,10 +84,12 @@ def ingest_observations(
     if not patient.consent_active:
         raise HTTPException(status_code=403, detail="consent_inactive")
 
+    mark("auth")
     fingerprint = request_fingerprint(batch)
     device_offset = estimate_device_offset(received_at, batch.sent_at_device)
     # Serialize competing requests using the same device/key until commit.
     lock_idempotency_key(db, device_id, idempotency_key)
+    mark("idempotency_lock_and_hash")
     previous = db.execute(select(IngestionRequest).where(
         IngestionRequest.device_id == device_id,
         IngestionRequest.idempotency_key == idempotency_key,
@@ -85,7 +101,9 @@ def ingest_observations(
 
     # Serialize all new uploads for this patient, across devices and API instances.
     # Lock order: idempotency key, patient, aggregate buckets.
+    mark("idempotency_lookup")
     lock_patient(db, device.tenant_id, device.patient_id)
+    mark("patient_lock")
     db.refresh(patient)
     if not patient.consent_active:
         raise HTTPException(status_code=403, detail="consent_inactive")
@@ -112,9 +130,11 @@ def ingest_observations(
                             "status": "rejected", "reason": "invalid_value",
                             "errors": [{"field": "value", "message": str(exc), "type": "value_error"}]})
 
+    mark("validation")
     statuses = process_batch(db, [obs for _, obs in validated], device.tenant_id,
                              device.patient_id, device.id, received_at=received_at,
                              device_offset=device_offset)
+    mark("bulk_insert")
     for (index, observation), status in zip(validated, statuses):
         if isinstance(status, ValueError):
             results.append({"index": index, "client_obs_id": observation.client_obs_id,
@@ -181,6 +201,7 @@ def ingest_observations(
                     detail="invalid_device_credentials",
                 )
 
+        mark("aggregate_preparation")
         # Stable ordering reduces avoidable lock-order inversions.
         for bucket in sorted(hourly_buckets):
             db.execute(
@@ -188,11 +209,13 @@ def ingest_observations(
                 {"device": device.id, "obs_id": hourly_buckets[bucket]},
             )
 
+        mark("hourly")
         for bucket in sorted(daily_buckets):
             db.execute(
                 text("SELECT public.app_refresh_device_daily(:device, :obs_id)"),
                 {"device": device.id, "obs_id": daily_buckets[bucket]},
             )
+    mark("daily")
     response = {"batch_id": batch.batch_id, "results": results}
     db.add(IngestionRequest(
         device_id=device_id, idempotency_key=idempotency_key,
@@ -203,5 +226,9 @@ def ingest_observations(
     if accepted_ids:
         db.execute(text("SELECT public.app_queue_alert_job(:device, CAST(:ids AS uuid[]), :now)"),
                    {"device": device.id, "ids": [row.id for row in accepted_rows], "now": received_at})
+    mark("queue")
     db.commit()
+    mark("commit")
+    if profiling:
+        logging.getLogger("uvicorn.error").info("ingestion_profile %s", json.dumps(timings))
     return response
