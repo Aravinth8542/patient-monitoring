@@ -1,280 +1,194 @@
-
-"""Simulate devices reconnecting with six hours of buffered readings.
-
-Run only against the local patient_monitoring development database.
-"""
-
+"""Local synthetic combined live/reconnect benchmark, bounded workers."""
 import argparse
 import asyncio
 import json
+import random
+import shutil
 import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
-
 from app.config import settings
 from app.database import SessionLocal
-from app.models.observation import Observation
-from app.models.hourly_aggregate import HourlyAggregate
-from app.models.daily_aggregate import DailyAggregate
+from scripts.load_test import percentile
 
 
-def percentile(values, percent):
-    if not values:
-        return 0.0
-    values = sorted(values)
-    position = (len(values) - 1) * percent / 100
-    lower = int(position)
-    upper = min(lower + 1, len(values) - 1)
-    return values[lower] * (upper - position) + values[upper] * (position - lower)
-
-
-async def send_batch(client, device, run_id, index, batch_size, now, semaphore):
-    key = f"storm-{run_id}-{index}"
-    observations = []
-
-    # Spread readings over the preceding six hours.
-    for item in range(batch_size):
-        minutes_ago = 1 + ((index * batch_size + item) % 360)
-        effective_at = now - timedelta(minutes=minutes_ago)
-
-        observations.append({
-            "client_obs_id": f"{key}-{item}",
-            "type": "symptom_score",
-            "value": 2,
-            "effective_at": effective_at.isoformat(),
-        })
-
-    payload = {
-        "batch_id": key,
-        "sent_at_device": now.isoformat(),
-        "observations": observations,
-    }
-
-    async with semaphore:
-        started = time.perf_counter()
-
-        try:
-            response = await client.post(
-                f"/v1/devices/{device['device_id']}/observations:batch",
-                headers={
-                    "Authorization": f"Bearer {device['token']}",
-                    "Idempotency-Key": key,
-                },
-                json=payload,
-            )
-            latency = (time.perf_counter() - started) * 1000
-
-            if response.status_code != 200:
-                return response.status_code, Counter(), latency, response.text[:300]
-
-            results = response.json().get("results", [])
-            statuses = Counter(item.get("status") for item in results)
-
-            if len(results) != batch_size:
-                return 200, statuses, latency, "Unexpected result count"
-
-            return 200, statuses, latency, None
-
-        except httpx.RequestError as exc:
-            latency = (time.perf_counter() - started) * 1000
-            return None, Counter(), latency, type(exc).__name__
-
-
-def verify(run_id, expected):
-    """Verify the run's rows and all aggregate buckets touched by them."""
-
-    with SessionLocal() as db:
-        rows = db.scalars(
-            select(Observation).where(
-                Observation.client_obs_id.like(f"storm-{run_id}-%")
-            )
-        ).all()
-
-        if len(rows) != expected:
-            raise AssertionError(
-                f"Persisted {len(rows)} observations; expected {expected}"
-            )
-
-        for model, hours in ((HourlyAggregate, 1), (DailyAggregate, 24)):
-            touched = set()
-
-            for row in rows:
-                effective = row.effective_at.astimezone(timezone.utc)
-
-                if hours == 1:
-                    bucket = effective.replace(
-                        minute=0, second=0, microsecond=0
-                    )
-                else:
-                    bucket = effective.replace(
-                        hour=0, minute=0, second=0, microsecond=0
-                    )
-
-                touched.add((
-                    row.tenant_id, row.patient_id, row.type, bucket
-                ))
-
-            for tenant_id, patient_id, metric, bucket in touched:
-                end = bucket + timedelta(hours=hours)
-
-                actual_count, actual_sum = db.execute(
-                    select(
-                        func.count(Observation.id),
-                        func.sum(Observation.value),
-                    ).where(
-                        Observation.tenant_id == tenant_id,
-                        Observation.patient_id == patient_id,
-                        Observation.type == metric,
-                        Observation.effective_at >= bucket,
-                        Observation.effective_at < end,
-                    )
-                ).one()
-
-                aggregate = db.scalar(
-                    select(model).where(
-                        model.tenant_id == tenant_id,
-                        model.patient_id == patient_id,
-                        model.type == metric,
-                        model.bucket_start == bucket,
-                    )
-                )
-
-                if aggregate is None:
-                    raise AssertionError(
-                        f"Missing {model.__tablename__}: {bucket}"
-                    )
-
-                if (
-                    aggregate.count != actual_count
-                    or aggregate.value_sum != actual_sum
-                ):
-                    raise AssertionError(
-                        f"{model.__tablename__} mismatch at {bucket}: "
-                        f"expected ({actual_count}, {actual_sum}), "
-                        f"got ({aggregate.count}, {aggregate.value_sum})"
-                    )
-
-            print(
-                f"{model.__tablename__}: "
-                f"{len(touched)} buckets verified"
-            )
-
-
-async def run(args):
-    database = make_url(settings.database_url).database
-    if database != "patient_monitoring":
-        raise SystemExit(
-            "Refusing to run outside the development patient_monitoring database"
-        )
-
-    devices = json.loads(Path(args.devices).read_text(encoding="utf-8"))
-
-    if not isinstance(devices, list) or not devices:
-        raise SystemExit("No load-test devices configured")
-
-    for device in devices:
-        uuid.UUID(device["device_id"])
-        if not device.get("token"):
-            raise SystemExit("Missing device token")
-
+async def run(a):
+    url = make_url(settings.database_url)
+    local = ('localhost', '127.0.0.1', '::1')
+    if url.database != 'patient_monitoring' or url.host not in local or urlparse(a.url).hostname not in local:
+        raise SystemExit('Local development only')
+    devices = json.loads(Path(a.devices).read_text(encoding='utf-8'))
+    if len(devices) != 20000 or len({uuid.UUID(d['device_id']) for d in devices}) != 20000 or any(not d['token'] for d in devices):
+        raise SystemExit('Expected 20000 unique synthetic devices')
+    random.Random(42).shuffle(devices)
+    devices = devices[:a.device_count]
+    expected = {"live": int(a.duration*len(devices)/300)*50, "backlog": a.reconnecting*3600}
     run_id = uuid.uuid4().hex
-    now = datetime.now(timezone.utc)
-    semaphore = asyncio.Semaphore(args.concurrency)
-
-    limits = httpx.Limits(
-        max_connections=args.concurrency,
-        max_keepalive_connections=args.concurrency,
-    )
-
-    print("\n=== RECONNECT STORM ===")
-    print(f"Devices: {len(devices)}")
-    print(f"Requests: {args.requests}")
-    print(f"Concurrency: {args.concurrency}")
-    print(f"Batch size: {args.batch_size}")
-    print(f"Backlog window: 6 hours")
-    print(f"Expected observations: {args.requests * args.batch_size}")
-
-    async with httpx.AsyncClient(
-        base_url=args.url.rstrip("/"),
-        timeout=httpx.Timeout(120.0),
-        limits=limits,
-    ) as client:
-        started = time.perf_counter()
-
-        results = await asyncio.gather(*(
-            send_batch(
-                client,
-                devices[index % len(devices)],
-                run_id,
-                index,
-                args.batch_size,
-                now,
-                semaphore,
-            )
-            for index in range(args.requests)
-        ))
-
-        duration = time.perf_counter() - started
-
-    http_counts = Counter()
-    observation_counts = Counter()
-    errors = []
-    latencies = []
-
-    for status, counts, latency, error in results:
-        http_counts[status] += 1
-        observation_counts.update(counts)
-        latencies.append(latency)
-
-        if error:
-            errors.append(error)
-
-    submitted = args.requests * args.batch_size
-    accepted = observation_counts["accepted"]
-
-    print(f"\nDuration: {duration:.2f} seconds")
-    print(f"Throughput: {accepted / duration:.2f} observations/sec")
-    print(f"P50 latency: {percentile(latencies, 50):.2f} ms")
-    print(f"P95 latency: {percentile(latencies, 95):.2f} ms")
-    print(f"P99 latency: {percentile(latencies, 99):.2f} ms")
-    print(f"HTTP results: {dict(http_counts)}")
-    print(f"Observation results: {dict(observation_counts)}")
-    print(f"Errors: {errors[:5]}")
-
-    if (
-        http_counts[200] != args.requests
-        or accepted != submitted
-        or errors
-    ):
-        raise SystemExit("RESULT: FAIL — ingestion")
-
-    print("\nVerifying database aggregates...")
-    verify(run_id, submitted)
-
-    print("\nRESULT: PASS")
+    print('Run ID:', run_id, flush=True)
+    stop = asyncio.Event()
+    stats = {k: Counter() for k in ('live', 'backlog')}
+    lat = {k: [] for k in stats}
+    queues = {k: asyncio.Queue(maxsize=4*n) for k,n in [('live', a.live_workers), ('backlog', a.backlog_workers)]}
+    start = time.monotonic()
+    epoch = datetime.now(timezone.utc)
+    deadline = start + a.duration
+    async def worker(kind, client):
+        q = queues[kind]
+        s = stats[kind]
+        while True:
+            job = await q.get()
+            try:
+                if job is None:
+                    return
+                device, index, due, end = job
+                if stop.is_set() or time.monotonic() >= deadline:
+                    s['unsent'] += 1
+                    continue
+                s['started'] += 1
+                key = f'storm-{run_id}-{kind}-{index}'
+                now = datetime.now(timezone.utc)
+                obs = [dict(client_obs_id=f'{key}-{i}', effective_at=(end-timedelta(seconds=(49-i)*6)).isoformat(), type='heart_rate' if i%2 else 'spo2', value=75+i%5 if i%2 else 97, unit='/min' if i%2 else '%') for i in range(50)]
+                payload = dict(batch_id=key, sent_at_device=now.isoformat(), observations=obs)
+                for attempt in range(a.max_retries+1):
+                    if stop.is_set() or time.monotonic() >= deadline:
+                        s['failed'] += 1
+                        break
+                    delay = 1.0
+                    try:
+                        r = await client.post(f'/v1/devices/{device["device_id"]}/observations:batch', json=payload, headers={'Authorization':f'Bearer {device["token"]}', 'Idempotency-Key':key}, timeout=min(30,max(.1,deadline-time.monotonic())))
+                        s[f'HTTP_{r.status_code}'] += 1
+                        if r.status_code == 200:
+                            results = r.json()['results']
+                            if (len(results)==50 and {x.get('client_obs_id') for x in results} == {o['client_obs_id'] for o in obs} and all(x.get('status')=='accepted' for x in results)):
+                                s['accepted'] += 50
+                                s['completed'] += 1
+                                lat[kind].append((time.monotonic()-due)*1000)
+                                break
+                            s['failed'] += 1
+                            break
+                        if r.status_code != 503:
+                            s['failed'] += 1
+                            break
+                        try:
+                            delay = max(1,float(r.headers.get('Retry-After','1')))
+                        except ValueError:
+                            pass
+                    except httpx.RequestError:
+                        s['transport_errors'] += 1
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        s['failed'] += 1
+                        break
+                    if attempt == a.max_retries or time.monotonic()+delay >= deadline:
+                        s['failed'] += 1
+                        break
+                    await asyncio.sleep(delay+random.random()*.25)
+                else:
+                    s['failed'] += 1
+            finally:
+                q.task_done()
+    async def live():
+        for i in range(int(a.duration*len(devices)/300)):
+            due = start+i*300/len(devices)
+            await asyncio.sleep(max(0,due-time.monotonic()))
+            if stop.is_set() or time.monotonic()>=deadline: break
+            try:
+                queues['live'].put_nowait((devices[i%len(devices)],i,due,epoch+timedelta(seconds=due-start)))
+                stats['live']['enqueued'] += 1
+            except asyncio.QueueFull:
+                stats['live']['dropped'] += 1
+    async def backlog():
+        # Each reconnect releases all 72 batches. One cursor per device,
+        # with round-robin dispatch among eligible devices and a bounded queue.
+        from collections import deque
+        ready = deque()
+        next_device = 0
+        while not stop.is_set() and time.monotonic() < deadline:
+            now = time.monotonic()
+            while next_device < a.reconnecting:
+                due = start + next_device*a.reconnect_window/a.reconnecting
+                if due > now:
+                    break
+                ready.append((next_device, 0, due))
+                next_device += 1
+            if not ready:
+                if next_device == a.reconnecting:
+                    break
+                await asyncio.sleep(.01)
+                continue
+            d, batch, due = ready[0]
+            try:
+                queues['backlog'].put_nowait((devices[d], d*72+batch, due,
+                    epoch-timedelta(seconds=300*(72-batch))))
+            except asyncio.QueueFull:
+                await asyncio.sleep(.01)
+                continue
+            stats['backlog']['enqueued'] += 1
+            ready.popleft()
+            if batch < 71:
+                ready.append((d, batch+1, due))
+        await queues['backlog'].join()
+        print(f'Backlog producer/drain ended at {time.monotonic()-start:.2f}s',flush=True)
+    async def monitor():
+        while True:
+            free = shutil.disk_usage(a.disk).free/1024**3
+            print(f'{time.monotonic()-start:.1f}s free={free:.2f}GiB live={dict(stats["live"])} backlog={dict(stats["backlog"])}',flush=True)
+            if free < a.min_free:
+                stop.set()
+                print('Disk safety stop',flush=True)
+                return
+            await asyncio.sleep(5)
+    async with httpx.AsyncClient(base_url=a.url, limits=httpx.Limits(max_connections=a.live_workers+a.backlog_workers),trust_env=False) as client:
+        workers = [asyncio.create_task(worker(k,client)) for k,n in [('live',a.live_workers),('backlog',a.backlog_workers)] for _ in range(n)]
+        m = asyncio.create_task(monitor())
+        try:
+            await asyncio.gather(live(),backlog())
+            for q in queues.values(): await q.join()
+        finally:
+            m.cancel()
+            await asyncio.gather(m,return_exceptions=True)
+            for k,n in [('live',a.live_workers),('backlog',a.backlog_workers)]:
+                for _ in range(n): await queues[k].put(None)
+            await asyncio.gather(*workers)
+    passed = not stop.is_set()
+    for k, counters in stats.items():
+        counters['never_enqueued'] = expected[k]//50 - counters['enqueued'] - counters['dropped']
+        assert counters['enqueued'] == counters['started'] + counters['unsent']
+        assert counters['started'] == counters['completed'] + counters['failed']
+        assert counters['never_enqueued'] >= 0
+    print('Elapsed seconds:', round(time.monotonic()-start, 2), flush=True)
+    with SessionLocal() as db:
+        for k in stats:
+            persisted = db.execute(text('SELECT count(*) FROM observations WHERE client_obs_id LIKE :prefix'),{'prefix':f'storm-{run_id}-{k}-%'}).scalar_one()
+            print(k,dict(stats[k]),'expected=',expected[k],'persisted=',persisted,'scheduled completion P95=',percentile(lat[k],95),flush=True)
+            passed &= persisted==expected[k] and stats[k]['accepted']==expected[k]
+    print('Correctness:', 'PASS' if passed else 'FAIL')
+    return passed
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default="http://127.0.0.1:8000")
-    parser.add_argument("--devices", default="load-devices.json")
-    parser.add_argument("--requests", type=int, default=20)
-    parser.add_argument("--concurrency", type=int, default=5)
-    parser.add_argument("--batch-size", type=int, default=50)
+    p=argparse.ArgumentParser()
+    p.add_argument('--devices',default='steady-devices.json')
+    p.add_argument('--url',default='http://127.0.0.1:8000')
+    p.add_argument('--device-count',type=int,default=20000)
+    p.add_argument('--reconnecting',type=int,default=2000)
+    p.add_argument('--reconnect-window',type=int,default=600)
+    p.add_argument('--duration',type=int,default=1800)
+    p.add_argument('--live-workers',type=int,default=40)
+    p.add_argument('--backlog-workers',type=int,default=20)
+    p.add_argument('--max-retries',type=int,default=5)
+    p.add_argument('--disk',default='C:/')
+    p.add_argument('--min-free',type=float,default=25)
+    p.add_argument('--confirm-local-synthetic',action='store_true',required=True)
+    a=p.parse_args()
+    if not 1<=a.reconnecting<=a.device_count<=20000 or not 0<a.reconnect_window<a.duration or min(a.live_workers,a.backlog_workers,a.min_free)<=0 or a.max_retries<0: p.error('Invalid workload')
+    if shutil.disk_usage(a.disk).free/1024**3<a.min_free: p.error('Insufficient free disk')
+    raise SystemExit(0 if asyncio.run(run(a)) else 1)
 
-    args = parser.parse_args()
-
-    if min(args.requests, args.concurrency, args.batch_size) < 1:
-        parser.error("All numeric arguments must be positive")
-
-    asyncio.run(run(args))
-
-
-if __name__ == "__main__":
-    main()
+if __name__=='__main__': main()
