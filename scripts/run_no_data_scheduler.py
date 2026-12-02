@@ -19,10 +19,6 @@ def main():
     if os.environ.get("ALERT_DATABASE_URL"):
         os.environ["ALERT_DATABASE_URL"] = docker_database_url("ALERT_DATABASE_URL")
 
-    from app.jobs.no_data import main as evaluate
-    from app.clock import utc_now
-    from app.services.pending_alert_processor import process_due_jobs
-
     interval = int(os.getenv("NO_DATA_INTERVAL_SECONDS", "300"))
     if interval < 60:
         raise ValueError("NO_DATA_INTERVAL_SECONDS must be at least 60")
@@ -30,6 +26,13 @@ def main():
     workers = int(os.getenv("ALERT_WORKERS", "1"))
     if not 1 <= workers <= 8:
         raise ValueError("ALERT_WORKERS must be between 1 and 8")
+    # Set before importing app.config/database; scheduler needs its own pool.
+    os.environ["ALERT_POOL_SIZE"] = str(workers)
+
+    from app.jobs.no_data import main as evaluate
+    from app.clock import utc_now
+    from app.services.pending_alert_processor import process_due_jobs
+
     logger.info("Alert processor workers: %s", workers)
 
     next_no_data = 0.0

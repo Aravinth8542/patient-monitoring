@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +8,12 @@ class Settings(BaseSettings):
     test_mode: bool = False
     alert_database_url: str | None = None
     runtime_database_url: str | None = None
+
+    owner_pool_size: int = Field(default=2, ge=1)
+    runtime_pool_size: int = Field(default=8, ge=1)
+    runtime_max_overflow: int = Field(default=2, ge=0)
+    alert_pool_size: int = Field(default=2, ge=1)
+    db_pool_timeout: float = Field(default=2.0, gt=0, allow_inf_nan=False)
 
     model_config = SettingsConfigDict(
         env_file=".env",
