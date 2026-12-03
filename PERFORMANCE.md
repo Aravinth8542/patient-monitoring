@@ -63,7 +63,7 @@ Historical observations and baseline rollups are seeded directly as fixtures; hi
 
 These are chosen production design directions, not implemented features or capacity guarantees. The current schema is unpartitioned; retention enforcement remains unimplemented; local admission control is implemented as described below.
 
-## Final measured results — 1–2 December 2026
+## Earlier measured results — 1–2 December 2026 (before final consent locking)
 
 Windows Docker Desktop/WSL2, 8 vCPU and 16 GiB configured, four API workers and four scheduler workers. Clients ran on Windows; database contents accumulated between runs. Results are local synthetic measurements, not production guarantees.
 
@@ -83,18 +83,18 @@ Combined retry run: 693 HTTP 503 responses, 356 recovered batches, five failed b
 
 ### Reconnect storm
 
-Original full run: 2,000 reconnecting devices, 7.2 million backlog plus 6 million live readings in 1800.44 s. Live accepted 5,604,800, persisted 5,605,100; backlog accepted 1,899,500, persisted 1,899,700. Total persisted 7,504,800/13,200,000. Live scheduled P95 4752 ms; backlog 1,519,044.65 ms (successful batches only). Scheduler peak 73,107 pending; maximum sampled oldest age 1177.88 s; queue eventually drained after the run. Missing acknowledgments do not prove loss of committed rows. The original producer incorrectly delayed eligibility of most buffered batches, so this is a failed workload with a generator defect, not a definitive capacity measurement. Disk free fell 38.19 to 30.39 GiB; no full rerun was attempted.
+Original full run: 2,000 reconnecting devices, 7.2 million backlog plus 6 million live readings in 1800.44 s. Live accepted 5,604,800, persisted 5,605,100; backlog accepted 1,899,500, persisted 1,899,700. Total persisted 7,504,800/13,200,000. Live scheduled P95 4752 ms; backlog 1,519,044.65 ms (successful batches only). Scheduler peak 73,107 pending; maximum sampled oldest age 1177.88 s; queue eventually drained after the run. Missing acknowledgments do not prove loss of committed rows. The original producer incorrectly delayed eligibility of most buffered batches, so this is a failed workload with a generator defect, not a definitive capacity measurement. Disk free fell 38.19 to 30.39 GiB; no full rerun had been attempted at that revision.
 
 Corrected generator makes all buffered batches eligible at reconnect, accounts for unsent work and checks response IDs. Smoke: 100 devices, 10 reconnecting, 36,000 backlog plus 1,000 live; all 37,000 accepted and persisted, backlog drained 13.81 s, live scheduled P95 183.35 ms, backlog 7284.90 ms. This validates generator correctness at small scale only.
 
-### Final target assessment
+### Earlier target assessment (superseded by final-revision measurements below)
 
 | Target | Status |
 |---|---|
 | 3300 readings/s and batch P95 below 300 ms | Met in standalone normal/mixed steady runs; not under combined load |
 | Alert visible within 60 s | Normal-load authenticated test passed (1.156 s); full-load SLA unproven and reconnect queue age exceeded 60 s |
 | 200 clinicians P95 below 500 ms | Standalone daily/alerts met; hourly and all combined endpoints failed |
-| Reconnect zero loss, live traffic protected, backlog within 30 min | Not demonstrated; full run failed and corrected full run not repeated |
+| Reconnect zero loss, live traffic protected, backlog within 30 min | Not demonstrated; both corrected full runs failed (see final results below) |
 | Multi-instance correctness and restart | Passed at tested scale |
 
 ### Reproduction (synthetic local data only)
@@ -110,10 +110,93 @@ python -m scripts.clinician_load_test --concurrency 200 --cycles 10 --client-mod
 python -m scripts.reconnect_storm --confirm-local-synthetic --device-count 100 --reconnecting 10 --reconnect-window 10 --duration 60 --live-workers 5 --backlog-workers 5
 ```
 
-Run steady and clinician clients concurrently in separate CMD windows for combined testing. Full corrected reconnect defaults are 20,000 devices, 2,000 reconnecting, 600-second reconnect window, 1800-second duration and 25 GiB free-space guard; not recommended on the current disk. No server-side live/backlog prioritization exists. Retain durable client retries with identical idempotency keys; production traffic-class reservation and partition/retention remain future work.
+Run steady and clinician clients concurrently in separate CMD windows for combined testing. Full corrected reconnect defaults are 20,000 devices, 2,000 reconnecting, 600-second reconnect window, 1800-second duration and 25 GiB free-space guard; check available disk before each run; do not bypass the guard. No server-side live/backlog prioritization exists. Retain durable client retries with identical idempotency keys; production traffic-class reservation and partition/retention remain future work.
+
+## Final-revision measurements — 2 December 2026
+
+API and scheduler rebuilt after the consent synchronization changes; four API workers and four scheduler workers, test mode and profiling disabled. Existing synthetic database retained. These runs are not controlled before/after comparisons: database contents and workload overlap differ. The final regression count remains 276 passing tests.
+
+### Ingestion (20,000 devices, 10% abnormal, 50 readings per batch, concurrency 40, up to five retries)
+
+| Metric | Standalone | Combined with clinicians |
+|---|---:|---:|
+| Accepted / expected | 998,100 / 1,000,000 | 999,850 / 1,000,000 |
+| Elapsed (s) | 300.21 | 300.04 |
+| Accepted readings/s | 3324.67 | 3332.40 |
+| Initial HTTP P95 (ms) | 173.88 | 221.80 |
+| All HTTP attempts P95 (ms) | 177.96 | 226.62 |
+| Batch completion P95 (ms) | 288.96 | 1212.46 |
+| Scheduled completion P95 (ms) | 1294.75 | 1581.59 |
+| HTTP 503 responses | 754 | 1823 |
+| Recovered batches | 475 | 1120 |
+| Unsent batches | 37 | 0 |
+| Failed submitted batches | 1 | 3 |
+| Script result | FAIL | FAIL |
+
+Standalone script reported throughput, correctness and scheduled completion failures; combined throughput passed but correctness and completion failed. The standalone measured rate is near the approximate 3300/s brief target, but the script's stricter throughput check failed. Missing client acknowledgments do not establish loss of committed rows. Combined clinicians began after ingestion started; this is overlapping traffic, not a full-duration constant clinician workload.
+
+### Clinicians (200 concurrent, 10 cycles per endpoint, independent clients)
+
+| Endpoint | Standalone completed | Standalone completion P95 (ms) | Combined completed | Combined completion P95 (ms) |
+|---|---:|---:|---:|---:|
+| Hourly | 2000/2000 | 2427.12 | 1974/2000 | 3632.32 |
+| Daily | 2000/2000 | 444.00 | 1978/2000 | 2497.89 |
+| Alerts | 2000/2000 | 391.33 | 2000/2000 | 2414.04 |
+
+Standalone correctness passed for all endpoints; daily and alerts met the 500 ms target, hourly did not. Combined all latency targets failed; 48 requests encountered RemoteProtocolError (26 hourly, 22 daily). The subsequent filtered API log check returned no matching worker/error messages; root cause remains unconfirmed. Standalone hourly received 835 initial 503 responses; successful HTTP P95 was 573.53 ms. Admission pressure and retry delays contribute to completion latency; the underlying bottleneck requires profiling.
+
+### Alert visibility during overlapping load
+
+Authenticated probe: three accepted observations, alert visible 7.109 s after acceptance (7.172 s from request start), audit chain and role separation passed. This meets the 60 s target for one probe, not every alert or a sustained-load SLA.
+
+### Corrected full reconnect run (40 live / 40 backlog workers)
+
+20,000 devices, 2,000 reconnecting within 600 s, 6 hours buffered, 1800.52 s elapsed. Five retries; 25 GiB disk guard retained.
+
+| Metric | Live | Backlog |
+|---|---:|---:|
+| Expected observations | 6,000,000 | 7,200,000 |
+| Accepted | 3,889,850 | 3,910,500 |
+| Persisted | 3,890,050 | 3,910,600 |
+| HTTP 503 | 13,613 | 13,630 |
+| Failed batches | 273 | 267 |
+| Dropped batches | 41,822 | 0 reported |
+| Unsent batches | 107 | 160 |
+| Never enqueued batches | 1 | 65,363 |
+| Scheduled completion P95 (ms) | 8207.20 | 1441079.65 |
+
+Correctness FAIL: 7,800,650 of 13,200,000 persisted. Live latency and backlog clearance targets not met. Most missing work was not successfully submitted; this is not proof of database loss. Last sampled free disk 32.04 GiB (initial 49.82 GiB); guard did not trigger. The subsequent 40/20 run is recorded below; both runs are retained.
+
+```cmd
+python -m scripts.reconnect_storm --confirm-local-synthetic --device-count 20000 --reconnecting 2000 --reconnect-window 600 --duration 1800 --live-workers 40 --backlog-workers 40 --max-retries 5
+```
+
+### Best corrected full reconnect run (40 live / 20 backlog workers, December 3)
+
+Same scheduled workload and retry limit as the 40/40 run; 1800.22 s elapsed. Initial free disk 55.80 GiB; last sampled 43.29 GiB. Different starting database/disk conditions prevent a controlled causal comparison.
+
+| Metric | Live | Backlog |
+|---|---:|---:|
+| Expected observations | 6,000,000 | 7,200,000 |
+| Accepted | 5,356,850 | 4,012,100 |
+| Persisted | 5,356,900 | 4,012,350 |
+| HTTP 503 | 46,345 | 20,635 |
+| Failed batches | 2,285 | 1,031 |
+| Dropped batches | 10,578 | 0 reported |
+| Unsent batches | 0 | 80 |
+| Never enqueued batches | 0 | 62,647 |
+| Scheduled completion P95 (ms, successful batches) | 5089.00 | 1448472.00 |
+
+Correctness FAIL. Accepted 9,368,950/13,200,000 (70.98%); persisted 9,369,250. Average accepted throughput 5,204 observations/s versus 4,332 in the 40/40 run. Live acceptance improved 37.7% and live scheduled P95 fell 38.0%; backlog P95 slightly worsened. HTTP 503 and exhausted retries increased. The backlog producer stopped at the deadline with unsubmitted work; queue termination is not successful backlog clearance. Persisted counts exceed acknowledged acceptance by 300; this does not establish loss of committed data or explain individual acknowledgment discrepancies. Full delivery, live latency and backlog clearance targets remain unmet. Best means highest total accepted and live delivery among corrected full runs, not a passing result.
+
+```cmd
+python -m scripts.reconnect_storm --confirm-local-synthetic --device-count 20000 --reconnecting 2000 --reconnect-window 600 --duration 1800 --live-workers 40 --backlog-workers 20 --max-retries 5 > final-reconnect-40-20-output.txt 2>&1
+```
+
+**Next optimization (proposed, not implemented):** reserve server-side admission and database capacity for live traffic; throttle backlog against measured spare capacity; persist unacknowledged batches on devices and retry with identical idempotency keys, Retry-After and jitter. Profile admission wait, pool wait, patient locks, SQL execution, WAL and disk I/O before tuning. The workload requires about 7,333 observations/s on average (3,333 live plus 4,000 backlog), before retry overhead. Repeat on identical seeded state and specified hardware, measuring full delivery, scheduled latency and alert queue age. Do not relax authorization, atomicity or audit guarantees to improve throughput.
 
 ## Final revision boundary and deferred work
 
-The final functional regression reached 276 passing tests after the consent synchronization migration. The performance measurements above were obtained before that migration; they are not a new measurement of the final lock changes. The corrected full reconnect workload remains deferred because of disk constraints. Combined workload and hourly clinician latency require further profiling; no capacity claim is made for those targets.
+Earlier successful steady-state runs remain evidence for their tested revisions, not guarantees for the final revision. Final mixed-workload latency, complete delivery, hourly clinician latency and reconnect capacity remain unmet. Profile database and admission contention, reserve live capacity and retain durable retries before claiming production readiness. Partitioning and retention remain design decisions only.
 
-Rate-of-change context retrieval may traverse long uninterrupted metric history. A future optimization should bound directly affected sliding windows, expand only for complete affected episode boundaries and reconciliation, and reuse shared detection logic. Validate late data, merge/split/retraction and long uninterrupted history before adopting it. This is deferred until after the follow-up interview to avoid destabilizing tested behavior.
+Rate-of-change evaluation already uses `rate_context` in `episode_evaluator.py`, with condition-based boundaries and separate baseline context. Exceptionally long continuously qualifying episodes can still require extended retrieval; further optimization and long-episode regression coverage are deferred to preserve the validated behavior of the current revision. No application changes were made during this final measurement round.

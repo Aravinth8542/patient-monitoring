@@ -106,7 +106,7 @@ docker compose -p pm_concurrency -f compose.yaml -f compose.concurrency.yaml dow
 python -m scripts.validate_alert_visibility --confirm-local-synthetic
 ```
 
-The authenticated visibility script passed with three accepted readings, alert visible 1.156 s after acceptance (1.250 s from request start), valid authenticated audit chain and role separation. This is normal-load evidence only. Full-scale reconnect and combined clinician targets failed; see PERFORMANCE.md. The corrected reconnect smoke test persisted all 37,000 observations. No full-scale rerun was performed due to disk limits.
+The authenticated visibility script passed with three accepted readings, alert visible 1.156 s after acceptance (1.250 s from request start), valid authenticated audit chain and role separation. This is normal-load evidence only. Full-scale reconnect and combined clinician targets failed; see PERFORMANCE.md. The corrected reconnect smoke test persisted all 37,000 observations. At that revision no corrected full-scale rerun was performed due to disk limits; see the later run in PERFORMANCE.md.
 
 Feedback coverage: localized historical evaluation and opt-in history benchmarks; late/concurrent episode reconciliation and restart tests; shared configurable rule detection; clock-skew, UTC buckets and replay boundaries; written storage/retention/admission decisions; real restricted runtime HTTP and RLS tests. These are implementation and test evidence, not a claim of complete production readiness.
 
@@ -132,4 +132,16 @@ docker compose -p pm_replay -f compose.yaml -f compose.fresh-test.yaml -f compos
 docker run --rm -v "%cd%:/work" -w /work eclipse-temurin:17-jre java -jar validator_cli.jar fhir-http-validation -version 4.0.1 -tx n/a > fhir-http-validation-output.txt 2>&1
 ```
 
-The command assumes the recorded HTTP-exported files and validator JAR are available. No validator rerun was performed for this documentation revision.
+The command assumes the recorded HTTP-exported files and validator JAR are available. The earlier terminology-disabled run is retained as historical evidence.
+
+### Terminology-enabled rerun — 2 December 2026
+
+Official validator 7.0.6, Java 17, FHIR R4 4.0.1, connected to `https://tx.fhir.org`. The same seven HTTP-exported resources returned **zero errors, 20 warnings and 12 notes** in total. Remaining warnings concern narrative and performer best practices; informational profile guidance remains. This validates the supplied exports, not all possible runtime resources or clinical interoperability certification.
+
+```cmd
+docker run --rm -v "%cd%:/work" -w /work eclipse-temurin:17-jre java -jar validator_cli.jar fhir-http-validation -version 4.0.1 > fhir-terminology-validation-output.txt 2>&1
+```
+
+### Final loaded alert visibility — 2 December 2026
+
+During overlapping steady ingestion and clinician workloads, `python -m scripts.validate_alert_visibility --confirm-local-synthetic` accepted three observations and returned PASS: authenticated alert visible 7.109 s after acceptance, 7.172 s from request start; audit chain and role separation passed. This is one successful probe, not an exhaustive SLA measurement. Final ingestion, clinician and corrected reconnect failures are recorded in PERFORMANCE.md. The December 3 corrected 40/20 reconnect run accepted 9,368,950 and persisted 9,369,250 of 13,200,000 expected observations; correctness FAIL. Both corrected full runs are retained for comparison. No new functional regression count is claimed for these performance runs.
