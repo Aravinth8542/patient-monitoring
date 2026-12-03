@@ -244,3 +244,119 @@ def test_ingestion_invalid_discriminator_not_echoed(runtime_case):
     assert response.status_code == 200
     assert marker not in response.text
     assert response.json()['results'][0]['reason'] == 'validation_error'
+
+
+def test_consent_revocation_blocks_idempotent_retry(runtime_case):
+    c, client = runtime_case
+    key = uuid4().hex
+    h = dict(headers(c, 'device'), **{'Idempotency-Key': key})
+    path = f"/v1/devices/{c['device']}/observations:batch"
+    payload = {'batch_id': key, 'sent_at_device': NOW.isoformat(), 'observations': [
+        {'client_obs_id': uuid4().hex, 'type': 'heart_rate', 'value': 75,
+         'unit': '/min', 'effective_at': NOW.isoformat()}]}
+    first = client.post(path, headers=h, json=payload)
+    assert first.status_code == 200
+    assert first.json()['results'][0]['status'] == 'accepted'
+    assert client.post(path, headers=h, json=payload).json() == first.json()
+    assert client.post(patient_path(c)+'/consent/revoke', headers=headers(c, 'clinician')).status_code == 200
+
+    def snapshot():
+        with c['owner'].connect() as conn:
+            return [conn.execute(text(sql), {'id': ident}).scalar_one() for sql, ident in (
+                ('SELECT count(*) FROM observations WHERE patient_id=:id', c['patient']),
+                ('SELECT count(*) FROM pending_alert_evaluations WHERE patient_id=:id', c['patient']),
+                ('SELECT count(*) FROM ingestion_requests WHERE device_id=:id', c['device']),
+                ("SELECT count(*) FROM audit_events WHERE patient_id=:id AND action='device_ingestion'", c['patient']))]
+
+    before = snapshot()
+    assert before[0] == before[2] == before[3] == 1
+    retry = client.post(path, headers=h, json=payload)
+    assert retry.status_code == 403
+    assert retry.json() == {'detail': 'consent_inactive'}
+    assert snapshot() == before
+
+
+def test_consent_revocation_blocks_fhir_cursor(runtime_case):
+    c, client = runtime_case
+    assert upload(c, client).status_code == 200
+    h = headers(c, 'clinician')
+    first = client.get('/fhir/Observation', params={'patient': str(c['patient']), '_count': 1}, headers=h)
+    assert first.status_code == 200
+    assert len(first.json()['entry']) == 1
+    next_url = next(link['url'] for link in first.json()['link'] if link['relation'] == 'next')
+    second = client.get(next_url, headers=h)
+    assert second.status_code == 200 and len(second.json()['entry']) == 1
+    assert client.post(patient_path(c)+'/consent/revoke', headers=h).status_code == 200
+    denied = client.get(next_url, headers=h)
+    assert denied.status_code == 404
+    assert denied.json() == {'detail': 'patient_not_found'}
+
+
+def test_consent_revocation_blocks_existing_break_glass(runtime_case):
+    c, client = runtime_case
+    emergency = headers(c, 'unassigned')
+    path = patient_path(c)
+    assert client.get(path, headers=emergency).status_code == 404
+    grant = client.post(path+'/break-glass', headers=emergency, json={'reason': 'Emergency assessment required'})
+    assert grant.status_code == 200
+    assert datetime.fromisoformat(grant.json()['expires_at']) > NOW
+    paths = (path, path+'/alerts', path+'/rollups?granularity=hour&metric=spo2',
+             '/fhir/Observation?patient='+str(c['patient']))
+    for url in paths:
+        assert client.get(url, headers=emergency).status_code == 200
+    assert client.post(path+'/consent/revoke', headers=headers(c, 'clinician')).status_code == 200
+    for url in paths:
+        assert client.get(url, headers=emergency).status_code == 404
+
+
+def test_consent_revocation_blocks_alert_transitions(runtime_case):
+    c, client = runtime_case
+    assert upload(c, client).status_code == 200
+    process_due_jobs(NOW)
+    h = headers(c, 'clinician')
+    response = client.get(patient_path(c)+'/alerts', headers=h)
+    assert response.status_code == 200
+    alert, = [a for a in response.json()['alerts'] if a['rule'] == 'low_spo2']
+    path = '/v1/alerts/'+alert['id']
+    assert alert['status'] == 'open'
+    assert client.post(patient_path(c)+'/consent/revoke', headers=h).status_code == 200
+
+    def snapshot():
+        with c['owner'].connect() as conn:
+            row = conn.execute(text('SELECT status, acknowledged_at, acknowledged_by, resolved_at, resolved_by FROM alerts WHERE id=:id'), {'id': alert['id']}).one()
+            count = conn.execute(text("SELECT count(*) FROM audit_events WHERE patient_id=:id AND action IN ('alert_acknowledge','alert_resolve')"), {'id': c['patient']}).scalar_one()
+            return row, count
+
+    before = snapshot()
+    for action in ('acknowledge', 'resolve'):
+        denied = client.post(path+'/'+action, headers=h)
+        assert denied.status_code == 404
+        assert denied.json() == {'detail': 'alert_not_found'}
+        assert snapshot() == before
+
+
+def test_consent_revocation_preserves_historical_audit(runtime_case):
+    c, client = runtime_case
+    h = headers(c, 'clinician')
+    assert upload(c, client).status_code == 200
+    assert client.get(patient_path(c), headers=h).status_code == 200
+    assert client.get('/fhir/Observation', params={'patient': str(c['patient'])}, headers=h).status_code == 200
+
+    def rows():
+        with c['owner'].connect() as conn:
+            return conn.execute(text('SELECT * FROM audit_events WHERE tenant_id=:id ORDER BY chain_sequence'), {'id': c['tenant']}).mappings().all()
+
+    before = rows()
+    assert {'device_ingestion', 'patient_metadata_read', 'patient_fhir_export'} <= {r['action'] for r in before}
+    assert client.post(patient_path(c)+'/consent/revoke', headers=h).status_code == 200
+    after = rows()
+    assert after[:len(before)] == before
+    event, = after[len(before):]
+    assert event['action'] == 'consent_revoked'
+    assert event['patient_id'] == c['patient'] and event['actor_id'] == c['clinician']
+    auditor = headers(c, 'auditor')
+    response = client.get('/v1/audit/events', headers=auditor)
+    assert response.status_code == 200
+    assert {str(r['id']) for r in before} <= {e['id'] for e in response.json()['events']}
+    verification = client.get('/v1/audit/verify', headers=auditor)
+    assert verification.status_code == 200 and verification.json()['valid'] is True
