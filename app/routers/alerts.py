@@ -31,7 +31,7 @@ def list_patient_alerts(patient_id: UUID, staff: StaffIdentity = Depends(require
     with stage('query_fetch'):
         rows = db.execute(text('''SELECT id,rule,severity,status,episode_start,created_at,
         acknowledged_at,acknowledged_by,resolved_at,resolved_by,
-        retracted_at,retraction_reason FROM alerts
+        retracted_at,retraction_reason,episode_end,qualified_at,is_retrospective FROM alerts
         WHERE tenant_id=:tenant AND patient_id=:patient ORDER BY episode_start DESC,id DESC'''),
         {'tenant':staff.tenant_id,'patient':patient_id}).mappings().all()
     with stage('audit_and_commit'):
