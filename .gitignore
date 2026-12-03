@@ -7,3 +7,24 @@ __pycache__/
 generated-credentials-*.json
 load-devices.json
 seed_data.txt
+# Local synthetic credentials and development artifacts
+steady-devices.json
+steady-staff.json
+staff_data.txt
+clinician-profile-*.txt
+core-profile-*.txt
+ingestion-profile-*.txt
+reconnect-scheduler.log
+Interview_Quick_Cheatsheet.txt
+Synapsis_Interview_Commands.txt
+aggregate_changes.txt
+current_alert_functions.txt
+db_functions.txt
+postgresql_functions.txt
+postgresql_functions_reference_full_sql.md
+sql_functions.md
+project_files.txt
+project_structure.txt
+valid_device_alerts.txt
+verify_cross_instance.py
+verify_http_replay.py
