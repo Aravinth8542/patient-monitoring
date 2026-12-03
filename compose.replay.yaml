@@ -1,0 +1,7 @@
+# Use only with a dedicated synthetic replay database/project.
+services:
+  api:
+    environment:
+      TEST_MODE: "1"
+  scheduler:
+    scale: 0

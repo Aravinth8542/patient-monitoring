@@ -1,7 +1,8 @@
 """Evaluate the three supported alert rule types using tenant configuration."""
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from datetime import timedelta
 
 DEFAULT_RULES = [
     {"id": "low_spo2", "type": "sustained_threshold", "metric": "spo2", "op": "<", "value": 92, "min_duration_minutes": 10, "min_readings": 3, "max_gap_minutes": 10, "severity": "high"},
@@ -14,6 +15,31 @@ class Reading:
     at: datetime
     kind: str
     value: Decimal
+
+def _number(rule, key):
+    value = rule.get(key)
+    if type(value) not in (int, float):
+        raise ValueError(f'invalid numeric rule field: {key}')
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError(f'invalid numeric rule field: {key}') from exc
+    if not result.is_finite():
+        raise ValueError(f'invalid numeric rule field: {key}')
+    return result
+
+
+def _integer(rule, key, minimum=1, default=None, unit=None):
+    value = rule.get(key, default)
+    if type(value) is not int or value < minimum:
+        raise ValueError(f'invalid integer rule field: {key}')
+    if unit:
+        try:
+            timedelta(**{unit: value})
+        except OverflowError as exc:
+            raise ValueError(f'invalid duration: {key}') from exc
+    return value
+
 
 def rules_for(config):
     """None uses defaults; an explicit [] disables rules for that tenant."""
@@ -31,17 +57,18 @@ def rules_for(config):
         if kind == 'sustained_threshold':
             if rule.get('metric') not in ('spo2', 'heart_rate', 'body_temp', 'symptom_score') or rule.get('op') not in ('<', '<=', '>', '>='):
                 raise ValueError('invalid sustained rule')
-            Decimal(str(rule['value']))
-            if int(rule['min_duration_minutes']) <= 0 or int(rule['min_readings']) < 2 or int(rule.get('max_gap_minutes',rule['min_duration_minutes'])) <= 0:
-                raise ValueError('invalid sustained duration')
+            _number(rule, 'value')
+            duration = _integer(rule, 'min_duration_minutes', unit='minutes')
+            _integer(rule, 'min_readings', minimum=2)
+            _integer(rule, 'max_gap_minutes', default=duration, unit='minutes')
         elif kind == 'rate_of_change':
             if rule.get('metric') not in ('spo2', 'heart_rate', 'body_temp', 'symptom_score') or rule.get('op') not in ('>=', '<='):
                 raise ValueError('invalid rate rule')
-            if Decimal(str(rule['delta'])) < 0 or int(rule['window_minutes']) <= 0:
-                raise ValueError('invalid rate window')
+            if _number(rule, 'delta') < 0:
+                raise ValueError('invalid rate delta')
+            _integer(rule, 'window_minutes', unit='minutes')
         elif kind == 'missing_data':
-            if int(rule['window_hours']) <= 0:
-                raise ValueError('invalid silence window')
+            _integer(rule, 'window_hours', unit='hours')
         else:
             raise ValueError('unsupported alert rule type')
     return rules
