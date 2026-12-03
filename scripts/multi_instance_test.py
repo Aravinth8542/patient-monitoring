@@ -38,6 +38,8 @@ from app.models.pending_alert_evaluation import PendingAlertEvaluation
 from app.models.ingestion_request import IngestionRequest
 from app.models.device import Device
 from app.models.tenant import Tenant
+from app.models.staff import StaffUser
+from app.services.staff_auth import new_staff_token, hash_staff_token
 from app.models.patient import Patient
 from app.services.device_auth import generate_device_token, hash_device_token
 from app.models.observation import Observation
@@ -67,10 +69,12 @@ async def run(args):
         raise SystemExit("Refusing to write outside isolated test DB on port 5434")
     run_id = uuid.uuid4().hex
     token = generate_device_token()
+    auditor_token = new_staff_token()
     with SessionLocal.begin() as db:
-        tenant = db.scalar(select(Tenant).limit(1))
-        if tenant is None:
-            raise SystemExit("Test database has not been seeded")
+        tenant = Tenant(id=uuid.uuid4(), name=f"multi-{run_id}")
+        db.add(tenant)
+        db.flush()
+        db.add(StaffUser(id=uuid.uuid4(), tenant_id=tenant.id, role="auditor", token_hash=hash_staff_token(auditor_token)))
         patient_id = uuid.uuid4()
         device_id = uuid.uuid4()
         db.add(Patient(
@@ -197,7 +201,15 @@ async def run(args):
         assert request_count == unique_batches + 4, request_count
         audit_count = db.execute(text("SELECT count(*) FROM audit_events WHERE tenant_id=:tid AND action='alert_system_create' AND patient_id=:pid"), {"tid": tenant_id, "pid": patient_id}).scalar_one()
         assert audit_count == 1, audit_count
-        print("Idempotency records and single alert creation audit verified")
+        audit_rows = db.execute(text("""SELECT actor_id, (reason::jsonb->>'accepted_count')::integer AS accepted_count
+            FROM audit_events WHERE tenant_id=:tid AND patient_id=:pid AND action='device_ingestion'"""),
+            {"tid": tenant_id, "pid": patient_id}).all()
+        assert len(audit_rows) == unique_batches + 4, len(audit_rows)
+        assert all(row.actor_id == device_id for row in audit_rows)
+        assert Counter(row.accepted_count for row in audit_rows) == Counter([5, 1, 1, 3] + [args.batch_size] * unique_batches)
+        assert sum(row.accepted_count for row in audit_rows) == expected
+        print(f"Ingestion audits: {len(audit_rows)}, accepted count: {expected}, device attribution verified")
+        print("Idempotency records and single alert creation audit verified:", request_count, audit_count)
         print("Persisted observations:", len(stored))
         print("low_spo2 alert episodes:", len(alerts))
 
@@ -234,7 +246,13 @@ async def run(args):
                             f"{model.__tablename__} mismatch: {metric}, {bucket}"
                         )
             print(model.__tablename__ + ": raw-data counts/sums verified")
-    print("RESULT: PASS — two instances, idempotency, aggregates, alert uniqueness")
+    async with httpx.AsyncClient(timeout=120) as client:
+        for url in urls:
+            response = await client.get(url.rstrip('/') + '/v1/audit/verify', headers={"Authorization": f"Bearer {auditor_token}"})
+            response.raise_for_status()
+            assert response.json() == {"valid": True}, response.json()
+            print("Authenticated audit-chain verification PASS:", url)
+    print("RESULT: PASS — two instances, idempotency, aggregates, alert uniqueness and audit integrity")
 
 
 def main():
