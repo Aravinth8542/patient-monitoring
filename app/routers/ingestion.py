@@ -94,6 +94,14 @@ def ingest_observations(
     # Serialize competing requests using the same device/key until commit.
     lock_idempotency_key(db, device_id, idempotency_key)
     mark("idempotency_lock_and_hash")
+    # Serialize all uploads and retries for this patient, across devices and API instances.
+    # Lock order: idempotency key, patient, aggregate buckets.
+    lock_patient(db, device.tenant_id, device.patient_id)
+    mark("patient_lock")
+    db.refresh(patient)
+    if not patient.consent_active:
+        raise HTTPException(status_code=403, detail="consent_inactive")
+
     previous = db.execute(select(IngestionRequest).where(
         IngestionRequest.device_id == device_id,
         IngestionRequest.idempotency_key == idempotency_key,
@@ -103,14 +111,7 @@ def ingest_observations(
             raise HTTPException(status_code=409, detail="idempotency_key_reused_with_different_payload")
         return previous.response_body
 
-    # Serialize all new uploads for this patient, across devices and API instances.
-    # Lock order: idempotency key, patient, aggregate buckets.
     mark("idempotency_lookup")
-    lock_patient(db, device.tenant_id, device.patient_id)
-    mark("patient_lock")
-    db.refresh(patient)
-    if not patient.consent_active:
-        raise HTTPException(status_code=403, detail="consent_inactive")
 
     results = []
     accepted_ids = []
