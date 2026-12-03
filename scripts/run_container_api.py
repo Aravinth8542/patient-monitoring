@@ -19,7 +19,15 @@ def main() -> None:
         os.environ["ALERT_DATABASE_URL"] = docker_database_url("ALERT_DATABASE_URL")
     os.environ["RUNTIME_DATABASE_URL"] = docker_database_url("RUNTIME_DATABASE_URL")
     import uvicorn
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000)
+    from copy import deepcopy
+    from uvicorn.config import LOGGING_CONFIG
+
+    log_config = deepcopy(LOGGING_CONFIG)
+    log_config.setdefault("filters", {})["strip_query"] = {
+        "()": "app.access_logging.StripQueryFilter",
+    }
+    log_config["handlers"]["access"].setdefault("filters", []).append("strip_query")
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, log_config=log_config)
 
 
 if __name__ == "__main__":
