@@ -171,10 +171,19 @@ def test_bulk_concurrent_authenticated_uploads(monkeypatch, mode):
             rows,jobs = snapshot(db,patient_id)
             assert len(rows)=={'overlap':3,'same_key':2,'different_devices':4,'key_conflict':2,'value_conflict':3,'late':4}[mode]
             assert len(jobs)==(1 if mode in ('same_key','key_conflict') else 2)
+            events = db.execute(text("SELECT actor_id, patient_id, reason::jsonb->>'accepted_count' AS accepted_count FROM audit_events WHERE tenant_id=:t AND action='device_ingestion'"), {'t':tenant_id}).all()
+            assert len(events) == len(jobs)
+            assert sum(int(e.accepted_count) for e in events) == len(rows)
+            assert all(e.patient_id == patient_id and e.actor_id in (device_id, second_id) for e in events)
     finally:
         try:
             if tenant_id is not None:
                 with owner.begin() as conn:
+                    # Only committed synthetic fixtures in the isolated test database.
+                    assert conn.execute(text('SELECT current_database()')).scalar_one() == 'patient_monitoring_test'
+                    conn.execute(text('ALTER TABLE audit_events DISABLE TRIGGER audit_no_update_delete'))
+                    conn.execute(text('DELETE FROM audit_events WHERE tenant_id=:id'), {'id': tenant_id})
+                    conn.execute(text('ALTER TABLE audit_events ENABLE TRIGGER audit_no_update_delete'))
                     conn.execute(text('DELETE FROM ingestion_requests WHERE device_id IN (SELECT id FROM devices WHERE tenant_id=:id)'),{'id':tenant_id})
                     for table in ('pending_alert_evaluations','observation_hourly_aggregates','observation_daily_aggregates','observations','devices','patients','tenants'):
                         column = 'id' if table=='tenants' else 'tenant_id'
@@ -183,7 +192,7 @@ def test_bulk_concurrent_authenticated_uploads(monkeypatch, mode):
             owner.dispose()
 
 
-@pytest.mark.parametrize('stage', ['app_refresh_device_hourly','app_refresh_device_daily','app_queue_alert_job'])
+@pytest.mark.parametrize('stage', ['app_refresh_device_hourly','app_refresh_device_daily','app_queue_alert_job','app_record_device_ingestion'])
 def test_bulk_transaction_failure_and_retry(monkeypatch, stage):
     from app.models.ingestion_request import IngestionRequest
     for url in (settings.database_url, settings.test_database_url, settings.runtime_database_url, settings.alert_database_url):
@@ -219,16 +228,23 @@ def test_bulk_transaction_failure_and_retry(monkeypatch, stage):
         assert triggered == [True]
         with Session(owner) as db:
             assert snapshot(db,patient_id) == ([],[])
+            assert db.execute(text('SELECT count(*) FROM audit_events WHERE tenant_id=:t'), {'t':tenant_id}).scalar_one() == 0
             assert not db.scalars(select(IngestionRequest).where(IngestionRequest.device_id==device_id)).all()
         assert statuses(upload()) == ['accepted','accepted']
         with Session(owner) as db:
             rows,jobs = snapshot(db,patient_id)
             assert len(rows)==2 and len(jobs)==1
+            assert db.execute(text("SELECT count(*) FROM audit_events WHERE tenant_id=:t AND action='device_ingestion'"), {'t':tenant_id}).scalar_one() == 1
             assert len(db.scalars(select(IngestionRequest).where(IngestionRequest.device_id==device_id)).all())==1
     finally:
         try:
             if tenant_id is not None:
                 with owner.begin() as conn:
+                    # Only committed synthetic fixtures in the isolated test database.
+                    assert conn.execute(text('SELECT current_database()')).scalar_one() == 'patient_monitoring_test'
+                    conn.execute(text('ALTER TABLE audit_events DISABLE TRIGGER audit_no_update_delete'))
+                    conn.execute(text('DELETE FROM audit_events WHERE tenant_id=:id'), {'id': tenant_id})
+                    conn.execute(text('ALTER TABLE audit_events ENABLE TRIGGER audit_no_update_delete'))
                     conn.execute(text('DELETE FROM ingestion_requests WHERE device_id IN (SELECT id FROM devices WHERE tenant_id=:id)'),{'id':tenant_id})
                     for table in ('pending_alert_evaluations','observation_hourly_aggregates','observation_daily_aggregates','observations','devices','patients','tenants'):
                         column = 'id' if table=='tenants' else 'tenant_id'

@@ -15,18 +15,24 @@ def audit_events(
     db: Session = Depends(get_runtime_db),
     _now: datetime = Depends(get_current_time),
     limit: int = Query(default=50, ge=1, le=100),
+    before: int | None = Query(default=None, ge=1),
 ):
     if staff.role != 'auditor':
         raise HTTPException(status_code=403, detail='auditor_role_required')
-    rows = db.execute(text("""SELECT id, actor_id, action, occurred_at
-        FROM audit_events WHERE tenant_id=:tenant_id
-        ORDER BY occurred_at DESC, id DESC LIMIT :limit"""),
-        {"tenant_id":staff.tenant_id,"limit":limit}).all()
+    # Chain order is stable even for replayed historical timestamps.
+    boundary = " AND chain_sequence < :before" if before is not None else ""
+    rows = db.execute(text("""SELECT id, actor_id, patient_id, action, occurred_at, reason, chain_sequence
+        FROM audit_events WHERE tenant_id=:tenant_id""" + boundary +
+        " ORDER BY chain_sequence DESC LIMIT :limit"),
+        {"tenant_id":staff.tenant_id,"limit":limit+1, "before":before}).all()
+    next_before = rows[limit-1].chain_sequence if len(rows)>limit else None
+    rows = rows[:limit]
     db.execute(text("SELECT public.app_record_staff_audit(NULL, 'audit_events_read', :now)"),
                {"now": _now})
     db.commit()
     return {"events": [{"id":r.id,"actor_id":r.actor_id,"action":r.action,
-                         "occurred_at":r.occurred_at} for r in rows]}
+                         "occurred_at":r.occurred_at, "patient_id":r.patient_id,
+                         "reason":r.reason} for r in rows], "next_before":next_before}
 
 
 @router.get("/verify")

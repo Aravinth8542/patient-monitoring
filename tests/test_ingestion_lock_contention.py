@@ -99,6 +99,11 @@ def test_ingestion_waits_for_patient_lock(monkeypatch, revoke):
         try:
             if tenant_id is not None:
                 with owner.begin() as conn:
+                    # Only committed synthetic fixtures in the isolated test database.
+                    assert conn.execute(text('SELECT current_database()')).scalar_one() == 'patient_monitoring_test'
+                    conn.execute(text('ALTER TABLE audit_events DISABLE TRIGGER audit_no_update_delete'))
+                    conn.execute(text('DELETE FROM audit_events WHERE tenant_id=:id'), {'id': tenant_id})
+                    conn.execute(text('ALTER TABLE audit_events ENABLE TRIGGER audit_no_update_delete'))
                     conn.execute(text('DELETE FROM ingestion_requests WHERE device_id IN (SELECT id FROM devices WHERE tenant_id=:id)'), {'id': tenant_id})
                     for table in ('pending_alert_evaluations','observation_hourly_aggregates','observation_daily_aggregates','observations','devices','patients','tenants'):
                         column = 'id' if table == 'tenants' else 'tenant_id'

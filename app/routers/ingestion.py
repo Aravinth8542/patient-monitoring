@@ -46,9 +46,12 @@ def lock_idempotency_key(db: Session, device_id: UUID, key: str) -> None:
 
 
 def validation_errors(exc: ValidationError) -> list[dict]:
-    return [{"field": ".".join(map(str, error["loc"])),
-             "message": error["msg"], "type": error["type"]}
-            for error in exc.errors()]
+    # Never echo arbitrary discriminator values, extra field names or input messages.
+    safe_fields = {"client_obs_id", "type", "effective_at", "value", "unit",
+                   "systolic", "diastolic", "medication_ref"}
+    return [{"field": error["loc"][-1] if error["loc"] and error["loc"][-1] in safe_fields else "observation",
+             "message": "Invalid observation field", "type": error["type"]}
+            for error in exc.errors(include_input=False, include_context=False)]
 
 
 @router.post("/{device_id}/observations:batch")
@@ -122,7 +125,7 @@ def ingest_observations(
             validated.append((index, observation))
 
         except ValidationError as exc:
-            results.append({"index": index, "client_obs_id": client_obs_id,
+            results.append({"index": index, "client_obs_id": None,
                             "status": "rejected", "reason": "validation_error",
                             "errors": validation_errors(exc)})
         except ValueError as exc:
@@ -226,6 +229,8 @@ def ingest_observations(
     if accepted_ids:
         db.execute(text("SELECT public.app_queue_alert_job(:device, CAST(:ids AS uuid[]), :now)"),
                    {"device": device.id, "ids": [row.id for row in accepted_rows], "now": received_at})
+        db.execute(text("SELECT public.app_record_device_ingestion(:count, :now)"),
+                   {"count": len(accepted_ids), "now": received_at})
     mark("queue")
     db.commit()
     mark("commit")

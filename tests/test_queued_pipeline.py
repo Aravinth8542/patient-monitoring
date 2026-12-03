@@ -114,7 +114,7 @@ def test_queued_pipeline(monkeypatch):
         assert alerts() == []
         with Session(owner) as db:
             assert db.get(PendingAlertEvaluation, job) is not None
-            assert db.execute(text('SELECT count(*) FROM audit_events WHERE tenant_id=:id'),
+            assert db.execute(text('SELECT count(*) FROM audit_events WHERE tenant_id=:id AND action LIKE \'alert_system_%\''),
                               {'id': tenant_id}).scalar_one() == 0
 
         barrier = Barrier(2, timeout=15)

@@ -204,3 +204,43 @@ def test_validation_does_not_echo_input(runtime_case):
     assert response.status_code == 422
     assert marker not in response.text
     assert response.json() == {'detail': 'request_validation_failed'}
+
+
+def test_device_ingestion_audit_replay_and_paging(runtime_case):
+    c, client = runtime_case
+    key = uuid4().hex
+    h = dict(headers(c, 'device'), **{'Idempotency-Key': key})
+    path = f"/v1/devices/{c['device']}/observations:batch"
+    payload = {'batch_id': key, 'sent_at_device': NOW.isoformat(), 'observations': [
+        {'client_obs_id': uuid4().hex, 'type': 'heart_rate', 'value': 75,
+         'unit': '/min', 'effective_at': NOW.isoformat()}]}
+    first = client.post(path, headers=h, json=payload)
+    assert first.status_code == 200
+    assert first.json()['results'][0]['status'] == 'accepted'
+    assert client.post(path, headers=h, json=payload).json() == first.json()
+    assert client.post(path, headers=dict(h, **{'Idempotency-Key': uuid4().hex}), json=payload).json()['results'][0]['status'] == 'duplicate'
+    with c['owner'].connect() as conn:
+        row = conn.execute(text("SELECT actor_id, patient_id, reason FROM audit_events WHERE tenant_id=:t AND action='device_ingestion'"), {'t':c['tenant']}).one()
+        assert row.actor_id == c['device'] and row.patient_id == c['patient']
+        assert 'accepted_count' in row.reason
+    auditor = headers(c, 'auditor')
+    assert client.get('/v1/audit/verify', headers=auditor).json()['valid'] is True
+    page = client.get('/v1/audit/events', headers=auditor, params={'limit':1}).json()
+    assert page['next_before'] is not None
+    second = client.get('/v1/audit/events', headers=auditor, params={'limit':1,'before':page['next_before']}).json()
+    event, = second['events']
+    assert event['action'] == 'device_ingestion' and event['patient_id'] == str(c['patient'])
+    assert event['id'] != page['events'][0]['id']
+
+
+def test_ingestion_invalid_discriminator_not_echoed(runtime_case):
+    c, client = runtime_case
+    marker = 'private-invalid-patient-value'
+    key = uuid4().hex
+    response = client.post(f"/v1/devices/{c['device']}/observations:batch",
+        headers=dict(headers(c,'device'), **{'Idempotency-Key':key}),
+        json={'batch_id':key,'sent_at_device':NOW.isoformat(),'observations':[
+            {'client_obs_id':marker,'type':marker,'effective_at':NOW.isoformat()}]})
+    assert response.status_code == 200
+    assert marker not in response.text
+    assert response.json()['results'][0]['reason'] == 'validation_error'
