@@ -36,6 +36,10 @@ def statuses(response):
     assert response.status_code == 200, response.text
     items = response.json()['results']
     assert [item['index'] for item in items] == list(range(len(items)))
+    for item in items:
+        if item.get('reason') == 'duplicate_observation' or item['status'] == 'duplicate':
+            assert item['status'] == 'duplicate'
+            assert item.get('reason') == 'duplicate_observation'
     return [item.get('reason', item['status']) for item in items]
 
 
@@ -57,11 +61,11 @@ def test_bulk_mixed_duplicates_and_invalid(api_client, db_session):
     assert statuses(post_batch(api_client, d.id, 'seed', [a])) == ['accepted']
     batch = [a, reading('a', 90), reading('b', -1), b, b, reading('b', 95), reading('c')]
     assert statuses(post_batch(api_client, d.id, 'mixed', batch)) == [
-        'duplicate', 'conflicting_duplicate', 'validation_error', 'accepted',
-        'duplicate', 'conflicting_duplicate', 'accepted']
+        'duplicate_observation', 'conflicting_duplicate', 'validation_error', 'accepted',
+        'duplicate_observation', 'conflicting_duplicate', 'accepted']
     before = snapshot(db_session, d.patient_id)
     assert len(before[0]) == 3
-    assert statuses(post_batch(api_client, d.id, 'duplicates', [a,b])) == ['duplicate']*2
+    assert statuses(post_batch(api_client, d.id, 'duplicates', [a,b])) == ['duplicate_observation']*2
     assert statuses(post_batch(api_client, d.id, 'invalid', [reading('z', -1)])) == ['validation_error']
     assert snapshot(db_session, d.patient_id) == before
 
@@ -162,7 +166,7 @@ def test_bulk_concurrent_authenticated_uploads(monkeypatch, mode):
             assert r1.json()==r2.json()
             assert s1==s2==['accepted','accepted']
         elif mode=='overlap':
-            assert sorted(s1+s2)==['accepted']*3+['duplicate']
+            assert sorted(s1+s2)==['accepted']*3+['duplicate_observation']
         elif mode == 'value_conflict':
             assert sorted(s1+s2)==['accepted']*3+['conflicting_duplicate']
         elif mode != 'key_conflict':

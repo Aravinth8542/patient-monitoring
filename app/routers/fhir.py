@@ -2,6 +2,8 @@
 import base64
 import binascii
 import json
+import hashlib
+import hmac
 import re
 from datetime import datetime, timezone
 from uuid import UUID
@@ -9,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, or_, select, text, func
 from sqlalchemy.orm import Session
+from sqlalchemy.engine import make_url
 
 from app.clock import get_current_time
 from app.config import settings
@@ -42,21 +45,39 @@ def _date_filters(raw_dates):
     return bounds
 
 
+def _cursor_key():
+    # Shared across workers/instances. Explicit independent secret is preferred.
+    secret = settings.fhir_cursor_secret
+    if secret is None:
+        secret = make_url(settings.runtime_database_url or settings.database_url).password
+    if not secret:
+        raise RuntimeError("Configure FHIR_CURSOR_SECRET or a runtime database password")
+    return hmac.digest(secret.encode(), b"patient-monitoring/fhir-cursor/v1", "sha256")
+
+
 def _encode_cursor(payload):
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    encoded = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    tag = hmac.new(_cursor_key(), encoded.encode(), hashlib.sha256).hexdigest()
+    return encoded + "." + tag
 
 
 def _decode_cursor(cursor):
     try:
         if len(cursor) > MAX_CURSOR:
             raise ValueError()
-        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        encoded, tag = cursor.split(".")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", encoded) or not re.fullmatch(r"[0-9a-f]{64}", tag):
+            raise ValueError()
+        expected = hmac.new(_cursor_key(), encoded.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(tag, expected):
+            raise ValueError()
+        raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
         value = json.loads(raw)
         if not isinstance(value, dict) or value.get("v") != 1:
             raise ValueError()
         return value
-    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error):
+    except (ValueError, TypeError, UnicodeDecodeError, binascii.Error):
         raise HTTPException(422, "invalid_fhir_cursor") from None
 
 

@@ -19,7 +19,7 @@ from app.security.tenant_context import require_device_context
 from app.models.device import Device
 from app.models.patient import Patient
 from app.models.ingestion_request import IngestionRequest
-from app.schemas.observation import BatchInput, ObservationPayload
+from app.schemas.observation import BatchInput, BatchOutput, ObservationPayload
 from app.services.observation_service import process_batch
 from app.services.patient_lock import lock_patient
 from app.services.clock_skew import estimate_device_offset
@@ -54,7 +54,8 @@ def validation_errors(exc: ValidationError) -> list[dict]:
             for error in exc.errors(include_input=False, include_context=False)]
 
 
-@router.post("/{device_id}/observations:batch")
+@router.post("/{device_id}/observations:batch", responses={200: {"model": BatchOutput},
+    409: {"description": "Idempotency key reused with different payload"}})
 def ingest_observations(
     device_id: UUID,
     batch: BatchInput,
@@ -148,6 +149,8 @@ def ingest_observations(
                 "status": "rejected" if status == "conflicting_duplicate" else status}
         if status == "conflicting_duplicate":
             item["reason"] = status
+        elif status == "duplicate":
+            item["reason"] = "duplicate_observation"
         results.append(item)
         if status == "accepted":
             accepted_ids.append(observation.client_obs_id)

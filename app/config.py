@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     alert_database_url: str | None = None
     runtime_database_url: str | None = None
 
+    fhir_cursor_secret: str | None = Field(default=None, min_length=32)
+
     owner_pool_size: int = Field(default=2, ge=1)
     runtime_pool_size: int = Field(default=8, ge=1)
     runtime_max_overflow: int = Field(default=2, ge=0)

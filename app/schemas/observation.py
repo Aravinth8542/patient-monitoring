@@ -86,9 +86,38 @@ ObservationPayload = Annotated[
     Field(discriminator="type"),
 ]
 
+MAX_BATCH_SIZE = 1000
+
+
 class BatchInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     batch_id: str = Field(min_length=1, max_length=150)
     sent_at_device: AwareDatetime
-    observations: list[Any] = Field(min_length=1)
+    observations: list[Any] = Field(min_length=1, max_length=MAX_BATCH_SIZE,
+        description="Items are validated individually; invalid items are rejected without rejecting valid items.")
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema, handler):
+        schema = handler.resolve_ref_schema(handler(core_schema))
+        schema["properties"]["observations"]["items"] = handler(TypeAdapter(ObservationPayload).core_schema)
+        return schema
+
+
+class ObservationError(BaseModel):
+    field: str
+    message: str
+    type: str
+
+
+class ObservationResult(BaseModel):
+    index: int
+    client_obs_id: str | None
+    status: Literal["accepted", "duplicate", "rejected"]
+    reason: Literal["duplicate_observation", "conflicting_duplicate", "validation_error", "invalid_value"] | None = None
+    errors: list[ObservationError] | None = None
+
+
+class BatchOutput(BaseModel):
+    batch_id: str
+    results: list[ObservationResult]

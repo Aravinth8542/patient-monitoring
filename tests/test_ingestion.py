@@ -295,6 +295,7 @@ def test_persist_all_types_and_idempotent_replay(api_client, db_session):
 
     duplicate = api_client.post(endpoint, json=batch, headers={"Authorization": "Bearer test-device-secret", "Idempotency-Key": "another-key"})
     assert [x["status"] for x in duplicate.json()["results"]] == ["duplicate"] * 6
+    assert all(x["reason"] == "duplicate_observation" for x in duplicate.json()["results"])
 
     changed = {**batch, "observations": [{**observations[0], "value": 99}]}
     changed_response = api_client.post(endpoint, json=changed, headers={"Authorization": "Bearer test-device-secret", "Idempotency-Key": "third-key"})
