@@ -87,9 +87,9 @@ docker compose --profile test run --build --rm -e RUN_HISTORY_BENCHMARK=1 -e "PY
 
 The benchmark is opt-in. The other 180 tests were deselected in this run; the earlier 180-test regression result remains a separate result. This historical result is superseded by the final regression below.
 
-## Final validation — 1–2 December 2026
+## Earlier fresh-volume validation — 1–2 December 2026
 
-Fresh project `pm_final_validation`: new volume, healthy API/database, running scheduler, migration `e8f901a2b3c4`, 2 tenants, 3 clinicians, 20 patients/devices. **233 passed, 3 skipped, 1 warning in 7.76s**. The skipped tests are opt-in history benchmarks (one realistic history and two periodic history cases); the warning is Starlette TestClient deprecation. No new official FHIR validator run was performed after pagination changes; the earlier sample validation remains historical evidence.
+Fresh project `pm_final_validation`: new volume, healthy API/database, running scheduler, migration `e8f901a2b3c4`, 2 tenants, 3 clinicians, 20 patients/devices. **233 passed, 3 skipped, 1 warning in 7.76s**. The skipped tests are opt-in history benchmarks (one realistic history and two periodic history cases); the warning is Starlette TestClient deprecation. This run predates the later authenticated HTTP FHIR validation and consent-lock migration.
 
 ```cmd
 docker compose -p pm_final_validation -f compose.yaml -f compose.fresh-test.yaml up -d --build
@@ -109,3 +109,27 @@ python -m scripts.validate_alert_visibility --confirm-local-synthetic
 The authenticated visibility script passed with three accepted readings, alert visible 1.156 s after acceptance (1.250 s from request start), valid authenticated audit chain and role separation. This is normal-load evidence only. Full-scale reconnect and combined clinician targets failed; see PERFORMANCE.md. The corrected reconnect smoke test persisted all 37,000 observations. No full-scale rerun was performed due to disk limits.
 
 Feedback coverage: localized historical evaluation and opt-in history benchmarks; late/concurrent episode reconciliation and restart tests; shared configurable rule detection; clock-skew, UTC buckets and replay boundaries; written storage/retention/admission decisions; real restricted runtime HTTP and RLS tests. These are implementation and test evidence, not a claim of complete production readiness.
+
+## Final functional and security validation — 2 December 2026
+
+Final source revision: Alembic `234d5e6f7081`. Reported local Compose results: 276 passing tests; the three opt-in historical benchmark cases are skipped by default. This is a regression run, not a new fresh-volume or scale benchmark. The final pass count was reported by the author; exact final duration and warning count were not supplied.
+
+```cmd
+docker compose -p pm_replay -f compose.yaml -f compose.fresh-test.yaml -f compose.replay.yaml --profile test run --rm pytest
+```
+
+- Chronological replay: six passing tests (`replay-validation-output.txt`).
+- Consent: 13 targeted tests passed before the concurrency fix, including cached retry, FHIR cursor reuse, existing emergency grant, lifecycle transitions and historical audit preservation. A deterministic blocked retry reproduced a cached success after revocation. After the fix, 14 targeted tests passed and the full regression reached 273 passing tests.
+- Three additional lock tests passed: revocation and acknowledgement wait for the Python patient lock; acknowledgement is rejected when revocation commits first, without changing alert state or adding an acknowledgement audit. Final full regression: 276 passing tests.
+- Logging: malformed ingestion and health request logs inspected (`log-sanitization-output.txt`); access-log regression tests passed. This is scoped evidence, not a guarantee about every log path.
+- OpenAPI: generated schema retrieved from port 8020, version 3.1.0, 16 paths. This confirms route exposure, not exhaustive schema conformance.
+
+## Authenticated HTTP FHIR validation
+
+`fhir-http-validation-output.txt` records official validator 7.0.6, R4 4.0.1, seven exported resources (six observations and a searchset Bundle), zero errors, 38 warnings and 24 notes. Terminology validation was disabled; the warning/profile limitations above still apply. The earlier synthetic sample validation is separate evidence.
+
+```cmd
+docker run --rm -v "%cd%:/work" -w /work eclipse-temurin:17-jre java -jar validator_cli.jar fhir-http-validation -version 4.0.1 -tx n/a > fhir-http-validation-output.txt 2>&1
+```
+
+The command assumes the recorded HTTP-exported files and validator JAR are available. No validator rerun was performed for this documentation revision.

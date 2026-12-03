@@ -1,0 +1,15 @@
+Fresh synthetic test patient: f64e9a40-7631-432f-b8e9-c55d5972e44c
+Same-key concurrent responses: [{'accepted': 5}, {'accepted': 5}]
+Cross-instance duplicate classification verified
+Unique batches accepted: 20
+Alert-trigger concurrent responses: [{'accepted': 3}, {'accepted': 3}]
+Alert queue drained within 60 seconds of upload completion
+Ingestion audits: 24, accepted count: 2010, device attribution verified
+Idempotency records and single alert creation audit verified: 24 1
+Persisted observations: 2010
+low_spo2 alert episodes: 1
+observation_hourly_aggregates: raw-data counts/sums verified
+observation_daily_aggregates: raw-data counts/sums verified
+Authenticated audit-chain verification PASS: http://127.0.0.1:8010
+Authenticated audit-chain verification PASS: http://127.0.0.1:8011
+RESULT: PASS — two instances, idempotency, aggregates, alert uniqueness and audit integrity

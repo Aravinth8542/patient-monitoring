@@ -12,7 +12,7 @@ Open `python_system_architecture.drawio` in [diagrams.net](https://app.diagrams.
 
 ## Ingestion pipeline
 
-`POST /v1/devices/{device_id}/observations:batch` → device authentication → consent/tenant checks → idempotency handling → per-item normalization and clock-skew policy → bulk observation persistence → aggregate refresh → durable alert job and idempotency response → commit → per-item response.
+`POST /v1/devices/{device_id}/observations:batch` → device authentication → consent/tenant checks → idempotency lock → patient lock → refresh consent → cached response lookup or new batch → per-item normalization and clock-skew policy → bulk observation persistence → aggregate refresh → durable alert job and idempotency response → commit → per-item response.
 
 The ingestion route does **not** run the complete time-only missing-data scan. That scan runs independently in the scheduler.
 
@@ -47,3 +47,5 @@ The scheduler sleeps one second only when no jobs complete. `ALERT_WORKERS` defa
 ## Final request admission and evaluation
 
 `app/admission.py` bounds active HTTP requests and asynchronous staff waiting per Uvicorn worker. `app/database.py` separates owner, runtime and alert processor pools, checks restricted roles and uses a two-second checkout timeout. `app/main.py` maps pool timeout to retryable 503. Optional ingestion and clinician profiling remain in source and were disabled for final measurements. `episode_queries.rate_context` separates rate baselines from affected episode reconciliation; periodic missing-data processing filters due patients and rechecks under lock. The final FHIR router uses insertion transaction visibility and records dedicated export audits. See ARCHITECTURE.md and PERFORMANCE.md for limits and measured configuration.
+
+Consent revocation and alert transitions delegate to PostgreSQL functions that share the patient advisory lock with ingestion and evaluation. Cached retries are subject to the refreshed consent check. This ordering is covered by deterministic authenticated concurrency tests.

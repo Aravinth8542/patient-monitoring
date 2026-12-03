@@ -1,0 +1,25 @@
+ Container pm_replay-db-1 Running 
+ Container pm_replay-db-1 Waiting 
+ Container pm_replay-db-1 Healthy 
+ Container pm_replay-migrate-1 Starting 
+ Container pm_replay-migrate-1 Started 
+ Container pm_replay-migrate-1 Waiting 
+ Container pm_replay-migrate-1 Exited 
+ Container pm_replay-runtime-provision-1 Starting 
+ Container pm_replay-runtime-provision-1 Started 
+ Container pm_replay-runtime-provision-1 Waiting 
+ Container pm_replay-runtime-provision-1 Exited 
+ Container pm_replay-test-db-init-1 Starting 
+ Container pm_replay-test-db-init-1 Started 
+ Container pm_replay-test-db-init-1 Waiting 
+ Container pm_replay-test-db-init-1 Exited 
+ Container pm_replay-pytest-run-d072b75016a1 Creating 
+ Container pm_replay-pytest-run-d072b75016a1 Created 
+.....                                                                    [100%]
+=============================== warnings summary ===============================
+../../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 passed, 265 deselected, 1 warning in 1.72s

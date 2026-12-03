@@ -19,7 +19,7 @@ Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL 17, Docker Compo
 
 ## Quick start (Windows CMD)
 
-Prerequisites: Docker Desktop with Compose and a project `.env` file. Create `.env` from `.env.example`, replace placeholder credentials, and keep `.env` private. Configure the owner and restricted runtime URLs, and add `ALERT_DATABASE_URL=postgresql+psycopg://patient_monitoring_alert_processor:YOUR_PASSWORD@127.0.0.1:5433/patient_monitoring` (replace the placeholder). The example file does not currently include this setting.
+Prerequisites: Docker Desktop with Compose and a project `.env` file. Create `.env` from `.env.example`, replace placeholder credentials, and keep `.env` private. Configure the owner and restricted runtime URLs, and add `ALERT_DATABASE_URL=postgresql+psycopg://patient_monitoring_alert_processor:YOUR_PASSWORD@127.0.0.1:5433/patient_monitoring` (replace the placeholder). This setting is already included in `.env.example`; replace its placeholder password.
 
 ```cmd
 copy .env.example .env
@@ -57,7 +57,7 @@ Protected endpoints require appropriate authentication and authorization. Use `/
 
 ## Data and alert behavior
 
-The ingestion pipeline stores both the device-supplied and corrected effective time, as well as receipt time. Late readings update the affected hourly and daily aggregate buckets. Ingestion commits a durable alert job with the observations, rollups and idempotency response. The scheduler reconciles affected episodes asynchronously, preserving history and recording system audits. Missing-data checks also run without new HTTP traffic and honor consent and tenant-configured windows.
+The ingestion pipeline stores both the device-supplied and corrected effective time, as well as receipt time. Late readings update the affected hourly and daily UTC aggregate buckets (a day is midnight-to-midnight UTC). Ingestion takes the idempotency lock then the patient lock and rechecks consent before returning even a cached response. Revocation and alert transitions use the same transaction-level patient lock. Ingestion commits a durable alert job with the observations, rollups and idempotency response. The scheduler reconciles affected episodes asynchronously, preserving history and recording system audits. Missing-data checks also run without new HTTP traffic and honor consent and tenant-configured windows.
 
 Default rules are defined in `app/services/alert_rules.py`:
 
@@ -81,7 +81,7 @@ Use the default Compose pytest command to preserve test database routing. Provis
 
 **Historical baseline (28 November 2026):** 175 tests passed on a fresh PostgreSQL volume; migrations, runtime provisioning, seed, test initialization and API health succeeded. Two API instances were separately verified with 2,010 persisted observations, one alert episode, one creation audit and correct hourly/daily counts and sums. Scheduler restart recovery was also verified. See [PERFORMANCE.md](PERFORMANCE.md) and [VALIDATION.md](VALIDATION.md).
 
-**Final regression:** 233 passed, 3 skipped, 1 warning in 7.76s on a new Compose volume; migration head `e8f901a2b3c4`, seed counts 2 tenants, 3 clinicians, 20 patients and 20 devices. Authenticated alert visibility was 1.156 seconds after acceptance at normal load. `ALERT_WORKERS` defaults to 1 (1–8); measured scale tests used `ALERT_WORKERS=4` and `WEB_CONCURRENCY=4`.
+**Final functional regression (2 December):** 276 tests passed after migration `234d5e6f7081`; three opt-in history benchmarks are excluded by default. Earlier fresh-volume validation at `e8f901a2b3c4` passed 233 tests and verified seed counts of 2 tenants, 3 clinicians, 20 patients and 20 devices. Generated OpenAPI 3.1.0 exposes 16 paths. Authenticated alert visibility was 1.156 seconds after acceptance at normal load. `ALERT_WORKERS` defaults to 1 (1–8); measured scale tests used `ALERT_WORKERS=4` and `WEB_CONCURRENCY=4`.
 
 **Test clock:** Set `TEST_MODE=1` for the API to interpret `X-Test-Now` (ISO-8601) as effective server time for request processing. In normal mode, the scheduler independently evaluates missing-data alerts every 300 seconds. In test mode, `GET /v1/patients/{patient_id}/alerts` with `X-Test-Now` also processes eligible queued measurements and performs a patient-scoped missing-data evaluation before reading alerts. This is a deterministic replay accommodation, not a production GET side effect. The scheduler itself uses real time and does not inherit a request header. Restore `TEST_MODE=0` after replay testing.
 
@@ -97,4 +97,4 @@ See [VALIDATION.md](VALIDATION.md) for the reported FHIR validator results and r
 
 ### Performance and production scope
 
-See [PERFORMANCE.md](PERFORMANCE.md) for measured results, unmet targets and proposed retention/backpressure strategy. Default Compose uses one API container; set `WEB_CONCURRENCY=4` and `ALERT_WORKERS=4` for the measured configuration; the isolated two-instance configuration verifies shared database correctness, not production load balancing. Consent revocation blocks access and new ingestion; it is not physical deletion. A production retention and erasure policy remains to be implemented.
+Standalone steady ingestion met the target; combined clinician traffic, hourly clinician latency and full-scale reconnect targets remain unmet or unproven. Long connected rate-of-change history can still require extended retrieval; further bounding is deferred to preserve tested episode correctness. Monthly UTC partitions, a 12-month raw retention policy and separate live/backlog capacity are proposed, not implemented. See [PERFORMANCE.md](PERFORMANCE.md) for measurements and decisions. Default Compose uses one API container; set `WEB_CONCURRENCY=4` and `ALERT_WORKERS=4` for the measured configuration; the isolated two-instance configuration verifies shared database correctness, not production load balancing. Consent revocation blocks access and new ingestion; it is not physical deletion. A production retention and erasure policy remains to be implemented.

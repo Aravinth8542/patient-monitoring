@@ -1,0 +1,198 @@
+ Image pm_replay-migrate Building 
+ Image pm_replay-runtime-provision Building 
+ Image pm_replay-test-db-init Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 1.70kB done
+#1 DONE 0.0s
+
+#2 [test-db-init internal] load build definition from Dockerfile
+#2 transferring dockerfile: 384B done
+#2 DONE 0.0s
+
+#3 [runtime-provision internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 0.0s
+
+#4 [migrate internal] load .dockerignore
+#4 transferring context: 184B done
+#4 DONE 0.0s
+
+#5 [migrate internal] load build context
+#5 transferring context: 18.28kB 0.0s done
+#5 transferring context: 18.28kB 0.0s done
+#5 DONE 0.0s
+
+#6 [test-db-init 1/8] FROM docker.io/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+#6 resolve docker.io/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b 0.0s done
+#6 DONE 0.1s
+
+#7 [migrate 4/8] RUN pip install --no-cache-dir --timeout 180 --retries 10 -r requirements.txt
+#7 CACHED
+
+#8 [migrate 3/8] COPY requirements.txt ./
+#8 CACHED
+
+#9 [migrate 5/8] COPY alembic.ini ./alembic.ini
+#9 CACHED
+
+#10 [migrate 6/8] COPY alembic ./alembic
+#10 CACHED
+
+#11 [migrate 2/8] WORKDIR /srv/app
+#11 CACHED
+
+#12 [migrate 7/8] COPY app ./app
+#12 CACHED
+
+#13 [test-db-init 8/8] COPY scripts ./scripts
+#13 CACHED
+
+#14 [test-db-init] exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:b85b14854fd0ecd37a7a4aa76364289238ee82fca30a283ac580cc43292b5a8c done
+#14 exporting config sha256:c9e9b793f42b218c117f5ed06e8a9b1ce46faf046b29fc18cddce767bb856391 done
+#14 exporting attestation manifest sha256:c11f006cf03c38df37fae1f4b4492696a539607991428058520cee0bb66ee08d 0.0s done
+#14 exporting manifest list sha256:5ec7f716ed85945eb29429447174535089bbbb8a96b3c70fd401f9a9320731ed 0.0s done
+#14 naming to docker.io/library/pm_replay-test-db-init:latest
+#14 naming to docker.io/library/pm_replay-test-db-init:latest done
+#14 unpacking to docker.io/library/pm_replay-test-db-init:latest done
+#14 DONE 0.1s
+
+#15 [runtime-provision] exporting to image
+#15 exporting layers done
+#15 exporting manifest sha256:89c64cd77502fb45d8929339007cfda40c130944f58c0f148104a51c1de4d1c9 done
+#15 exporting config sha256:dca1533827b66fff7090ca78a06d3da395e79d096871db6edcf8f7e29c2e70dd done
+#15 exporting attestation manifest sha256:4e6cf225dd0a3b4767ace43beac24c9e7400a663e67479a938167008934a20e4 0.0s done
+#15 exporting manifest list sha256:42c837b880a35c6fbe100f27f74d21057da36db300a10f28d89fbab13cd96001 0.0s done
+#15 naming to docker.io/library/pm_replay-runtime-provision:latest done
+#15 unpacking to docker.io/library/pm_replay-runtime-provision:latest done
+#15 DONE 0.1s
+
+#16 [migrate] exporting to image
+#16 exporting layers done
+#16 exporting manifest sha256:1c67b531f75036baa63ffae7f87ad06678b613aaa4c3101b045acd8f7010f460 done
+#16 exporting config sha256:62946142f769f6f6b1773184088667f86816b420f94b38076e4a282669d88a29 done
+#16 exporting attestation manifest sha256:feaed49ba16c6762a3d4d92df19fa25e98343dfa55fbc9c72b272d5afdf01f74 0.0s done
+#16 exporting manifest list sha256:fac46cc7c309aa60963edc3cd38bdbeecdbdff6a36f5ea3d03c69e5869d3d305 0.0s done
+#16 naming to docker.io/library/pm_replay-migrate:latest done
+#16 unpacking to docker.io/library/pm_replay-migrate:latest done
+#16 DONE 0.1s
+
+#17 [test-db-init] resolving provenance for metadata file
+#17 DONE 0.0s
+
+#18 [runtime-provision] resolving provenance for metadata file
+#18 DONE 0.0s
+
+#19 [migrate] resolving provenance for metadata file
+#19 DONE 0.0s
+ Image pm_replay-migrate Built 
+ Image pm_replay-runtime-provision Built 
+ Image pm_replay-test-db-init Built 
+ Network pm_replay_default Creating 
+ Network pm_replay_default Creating 
+ Network pm_replay_default Created 
+ Network pm_replay_default Created 
+ Container pm_replay-db-1 Creating 
+ Container pm_replay-db-1 Created 
+ Container pm_replay-migrate-1 Creating 
+ Container pm_replay-migrate-1 Created 
+ Container pm_replay-runtime-provision-1 Creating 
+ Container pm_replay-runtime-provision-1 Created 
+ Container pm_replay-test-db-init-1 Creating 
+ Container pm_replay-test-db-init-1 Created 
+ Container pm_replay-db-1 Starting 
+ Container pm_replay-db-1 Started 
+ Container pm_replay-db-1 Waiting 
+ Container pm_replay-db-1 Healthy 
+ Container pm_replay-migrate-1 Starting 
+ Container pm_replay-migrate-1 Started 
+ Container pm_replay-migrate-1 Waiting 
+ Container pm_replay-migrate-1 Exited 
+ Container pm_replay-runtime-provision-1 Starting 
+ Container pm_replay-runtime-provision-1 Started 
+ Container pm_replay-runtime-provision-1 Waiting 
+ Container pm_replay-runtime-provision-1 Exited 
+ Container pm_replay-test-db-init-1 Starting 
+ Container pm_replay-test-db-init-1 Started 
+ Image pm_replay-pytest Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 2.14kB done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 384B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 184B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 18.28kB 0.0s done
+#5 DONE 0.0s
+
+#6 [1/8] FROM docker.io/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+#6 resolve docker.io/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b 0.0s done
+#6 DONE 0.0s
+
+#7 [3/8] COPY requirements.txt ./
+#7 CACHED
+
+#8 [4/8] RUN pip install --no-cache-dir --timeout 180 --retries 10 -r requirements.txt
+#8 CACHED
+
+#9 [7/8] COPY app ./app
+#9 CACHED
+
+#10 [2/8] WORKDIR /srv/app
+#10 CACHED
+
+#11 [6/8] COPY alembic ./alembic
+#11 CACHED
+
+#12 [5/8] COPY alembic.ini ./alembic.ini
+#12 CACHED
+
+#13 [8/8] COPY scripts ./scripts
+#13 CACHED
+
+#14 exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:b368eb508de3bf354e1f9283da7c3623e5603db7c23ff4ad4a614487e723556a done
+#14 exporting config sha256:7d6a7b248e37f1587eaeffdc8e89c8c67f70a252fe44a035de11d888fd9963a9 done
+#14 exporting attestation manifest sha256:5396f9c64d38ed3fd92f5e3972ba4286deeedeb930c50ff4bb1c40bda0a126d4
+#14 exporting attestation manifest sha256:5396f9c64d38ed3fd92f5e3972ba4286deeedeb930c50ff4bb1c40bda0a126d4 0.0s done
+#14 exporting manifest list sha256:8bf23b31a89895ec899ab06783e0e66d8945474849e9891789b0b824434dee45 0.0s done
+#14 naming to docker.io/library/pm_replay-pytest:latest done
+#14 unpacking to docker.io/library/pm_replay-pytest:latest done
+#14 DONE 0.1s
+
+#15 resolving provenance for metadata file
+#15 DONE 0.0s
+ Image pm_replay-pytest Built 
+ Container pm_replay-test-db-init-1 Waiting 
+ Container pm_replay-test-db-init-1 Exited 
+ Container pm_replay-pytest-run-1e2f31c16944 Creating 
+ Container pm_replay-pytest-run-1e2f31c16944 Created 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /srv/app
+plugins: anyio-4.16.0
+collected 265 items / 259 deselected / 6 selected
+
+tests/test_authenticated_runtime_http.py .                               [ 16%]
+tests/test_fhir_replay_clock.py .                                        [ 33%]
+tests/test_ingestion.py .                                                [ 50%]
+tests/test_measurement_replay.py .                                       [ 66%]
+tests/test_test_mode_no_data_replay.py ..                                [100%]
+
+=============================== warnings summary ===============================
+../../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 6 passed, 259 deselected, 1 warning in 1.80s =================

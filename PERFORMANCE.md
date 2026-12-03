@@ -111,3 +111,9 @@ python -m scripts.reconnect_storm --confirm-local-synthetic --device-count 100 -
 ```
 
 Run steady and clinician clients concurrently in separate CMD windows for combined testing. Full corrected reconnect defaults are 20,000 devices, 2,000 reconnecting, 600-second reconnect window, 1800-second duration and 25 GiB free-space guard; not recommended on the current disk. No server-side live/backlog prioritization exists. Retain durable client retries with identical idempotency keys; production traffic-class reservation and partition/retention remain future work.
+
+## Final revision boundary and deferred work
+
+The final functional regression reached 276 passing tests after the consent synchronization migration. The performance measurements above were obtained before that migration; they are not a new measurement of the final lock changes. The corrected full reconnect workload remains deferred because of disk constraints. Combined workload and hourly clinician latency require further profiling; no capacity claim is made for those targets.
+
+Rate-of-change context retrieval may traverse long uninterrupted metric history. A future optimization should bound directly affected sliding windows, expand only for complete affected episode boundaries and reconciliation, and reuse shared detection logic. Validate late data, merge/split/retraction and long uninterrupted history before adopting it. This is deferred until after the follow-up interview to avoid destabilizing tested behavior.

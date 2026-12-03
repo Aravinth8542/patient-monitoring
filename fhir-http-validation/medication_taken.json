@@ -1,0 +1,18 @@
+{
+  "resourceType": "Observation",
+  "id": "898338bf-d206-425f-93bc-97cb85940fec",
+  "status": "final",
+  "code": {
+    "text": "Patient-reported medication taken (local concept: medication-taken)"
+  },
+  "subject": {
+    "reference": "Patient/aa6e7038-da00-4d60-973d-9dcb294e1be6"
+  },
+  "effectiveDateTime": "2026-11-28T12:00:00+00:00",
+  "valueBoolean": true,
+  "note": [
+    {
+      "text": "Medication reference: synthetic-med"
+    }
+  ]
+}

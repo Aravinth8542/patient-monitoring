@@ -1,5 +1,5 @@
-FHIR Validation tool Version 7.0.6 (Git# 86bf796ddc97). Built 2026-11-13T23:28:34.381Z (9 days old)
-  Java:   17.0.21.1 from /opt/java/openjdk on amd64 (64bit). 3886MB available
+FHIR Validation tool Version 7.0.6 (Git# 86bf796ddc97). Built 2026-11-13T23:28:34.381Z (18 days old)
+  Java:   17.0.21.1 from /opt/java/openjdk on amd64 (64bit). 4096MB available
   Paths:  Current = /work, Package Cache = /root/.fhir/packages
   Params: fhir-validation-samples -version 4.0.1 -tx n/a
   Locale: United States/US
@@ -24,14 +24,14 @@ Installing hl7.terminology.r4#6.2.0 to the package cache
 Installing hl7.terminology.r4#6.2.0
  done.
  loaded @ /root/.fhir/packages/hl7.terminology.r4#6.2.0
-  Load hl7.terminology.r4#6.2.0 - 4288 resources (00:07.813)
+  Load hl7.terminology.r4#6.2.0 - 4288 resources (00:10.182)
 Installing hl7.fhir.uv.extensions.r4#5.2.0 to the package cache
   Fetching:
 
 Installing hl7.fhir.uv.extensions.r4#5.2.0
  done.
  loaded @ /root/.fhir/packages/hl7.fhir.uv.extensions.r4#5.2.0
-  Load hl7.fhir.uv.extensions.r4#5.2.0 - 759 resources (00:01.000)
+  Load hl7.fhir.uv.extensions.r4#5.2.0 - 759 resources (00:00.937)
   Loaded FHIR - 8265 resources (00:00.000)
   Terminology Cache at /tmp/default-tx-cache/r4
   Terminology server null - Version n/a: No Terminology Server (00:00.006)
@@ -41,42 +41,42 @@ Installing hl7.terminology#7.5.0 to the package cache
 Installing hl7.terminology#7.5.0
  done.
  loaded @ /root/.fhir/packages/hl7.terminology#7.5.0
-  Load hl7.terminology#7.5.0 - 4190 resources (00:01.619)
-Installing hl7.fhir.uv.extensions#5.4.0 to the package cache
+  Load hl7.terminology#7.5.0 - 4190 resources (00:01.686)
+Installing hl7.fhir.uv.extensions#5.4.1 to the package cache
   Fetching:
 
-Installing hl7.fhir.uv.extensions#5.4.0
+Installing hl7.fhir.uv.extensions#5.4.1
  done.
- loaded @ /root/.fhir/packages/hl7.fhir.uv.extensions#5.4.0
+ loaded @ /root/.fhir/packages/hl7.fhir.uv.extensions#5.4.1
 Installing hl7.terminology.r5#7.5.0 to the package cache
   Fetching:
 
 Installing hl7.terminology.r5#7.5.0
  done.
  loaded @ /root/.fhir/packages/hl7.terminology.r5#7.5.0
-  Load hl7.terminology.r5#7.5.0 - 4190 resources (00:04.579)
-  Load hl7.fhir.uv.extensions#5.4.0 - 885 resources (00:00.761)
-  Package Summary: [hl7.fhir.r4.core#4.0.1, hl7.fhir.xver-extensions#0.1.0, hl7.terminology.r4#6.2.0, hl7.fhir.uv.extensions.r4#5.2.0, hl7.terminology#7.5.0, hl7.terminology.r5#7.5.0, hl7.fhir.uv.extensions#5.4.0]
+  Load hl7.terminology.r5#7.5.0 - 4190 resources (00:02.547)
+  Load hl7.fhir.uv.extensions#5.4.1 - 885 resources (00:01.119)
+  Package Summary: [hl7.fhir.r4.core#4.0.1, hl7.fhir.xver-extensions#0.1.0, hl7.terminology.r4#6.2.0, hl7.fhir.uv.extensions.r4#5.2.0, hl7.terminology#7.5.0, hl7.terminology.r5#7.5.0, hl7.fhir.uv.extensions#5.4.1]
   Get set... 
-  ...go! (00:00.462)
+  ...go! (00:00.530)
 Cached new session. Cache size = 1
 Sources to validate: fhir-validation-samples
 Validating
   Validate fhir-validation-samples/blood_pressure.json
- 00:00.245
+ 00:00.313
   Validate fhir-validation-samples/body_temp.json
- 00:00.038
+ 00:00.046
   Validate fhir-validation-samples/heart_rate.json
- 00:00.036
+ 00:00.049
   Validate fhir-validation-samples/medication_taken.json
- 00:00.025
+ 00:00.032
   Validate fhir-validation-samples/searchset.json
- 00:00.310
+ 00:00.357
   Validate fhir-validation-samples/spo2.json
- 00:00.031
+ 00:00.032
   Validate fhir-validation-samples/symptom_score.json
  00:00.028
-Done. Times: Loading: 00:16.325, validation: 00:00.718 (#7). Memory = 539Mb
+Done. Times: Loading: 00:17.113, validation: 00:00.861 (#7). Memory = 621Mb
 
 -- fhir-validation-samples/blood_pressure.json ---------------------------------------------------
 Success: 0 errors, 6 warnings, 4 notes
@@ -168,4 +168,4 @@ Success: 0 errors, 3 warnings, 0 notes
   Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
 ------------------------------------------------------------------------------------------------
 
-Done. Times: Loading: 00:16.325, validation: 00:00.718 (#7). Max Memory = 3Gb
+Done. Times: Loading: 00:17.113, validation: 00:00.861 (#7). Max Memory = 4Gb

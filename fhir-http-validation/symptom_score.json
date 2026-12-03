@@ -1,0 +1,18 @@
+{
+  "resourceType": "Observation",
+  "id": "20530e5d-6300-459d-ad97-67a943b5312c",
+  "status": "final",
+  "code": {
+    "text": "Patient-reported symptom score (local concept: symptom-score)"
+  },
+  "subject": {
+    "reference": "Patient/aa6e7038-da00-4d60-973d-9dcb294e1be6"
+  },
+  "effectiveDateTime": "2026-11-28T12:00:00+00:00",
+  "valueQuantity": {
+    "value": 4.0,
+    "unit": "score",
+    "system": "http://unitsofmeasure.org",
+    "code": "1"
+  }
+}

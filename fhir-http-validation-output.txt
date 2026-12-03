@@ -1,0 +1,129 @@
+FHIR Validation tool Version 7.0.6 (Git# 86bf796ddc97). Built 2026-11-13T23:28:34.381Z (18 days old)
+  Java:   17.0.21.1 from /opt/java/openjdk on amd64 (64bit). 4096MB available
+  Paths:  Current = /work, Package Cache = /root/.fhir/packages
+  Params: fhir-http-validation -version 4.0.1 -tx n/a
+  Locale: United States/US
+  Jurisdiction: United States of America
+Loading
+  Loading FHIR v4.0.1 from hl7.fhir.r4.core#4.0.1
+  Load hl7.terminology.r4#6.2.0 - 4288 resources (00:06.242)
+  Load hl7.fhir.uv.extensions.r4#5.2.0 - 759 resources (00:00.486)
+  Loaded FHIR - 8265 resources (00:00.000)
+  Terminology Cache at /tmp/default-tx-cache/r4
+  Terminology server null - Version n/a: No Terminology Server (00:00.008)
+  Load hl7.terminology#7.5.0 - 4190 resources (00:01.845)
+  Load hl7.terminology.r5#7.5.0 - 4190 resources (00:00.414)
+  Load hl7.fhir.uv.extensions#5.4.1 - 885 resources (00:00.999)
+  Package Summary: [hl7.fhir.r4.core#4.0.1, hl7.fhir.xver-extensions#0.1.0, hl7.terminology.r4#6.2.0, hl7.fhir.uv.extensions.r4#5.2.0, hl7.terminology#7.5.0, hl7.terminology.r5#7.5.0, hl7.fhir.uv.extensions#5.4.1]
+  Get set... 
+  ...go! (00:00.971)
+Cached new session. Cache size = 1
+Sources to validate: fhir-http-validation
+Validating
+  Validate fhir-http-validation/blood_pressure.json
+ 00:00.271
+  Validate fhir-http-validation/body_temp.json
+ 00:00.045
+  Validate fhir-http-validation/heart_rate.json
+ 00:00.043
+  Validate fhir-http-validation/medication_taken.json
+ 00:00.031
+  Validate fhir-http-validation/searchset.json
+ 00:00.462
+  Validate fhir-http-validation/spo2.json
+ 00:00.038
+  Validate fhir-http-validation/symptom_score.json
+ 00:00.031
+Done. Times: Loading: 00:11.074, validation: 00:00.926 (#7). Memory = 609Mb
+
+-- fhir-http-validation/blood_pressure.json ------------------------------------------------
+Success: 0 errors, 6 warnings, 4 notes
+  Warning @ Observation.component[0].value.ofType(Quantity) (line 40, col8): Unable to validate code 'mm[Hg]' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Observation.component[1].value.ofType(Quantity) (line 57, col8): Unable to validate code 'mm[Hg]' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Information @ Observation (line 1, col2): Validate Observation against the Blood pressure systolic and diastolic profile (http://hl7.org/fhir/StructureDefinition/bp) which is required by the FHIR specification because the LOINC code 85354-9 was found, validating against Base FHIR Standard
+  Information @ Observation.code (line 5, col4): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Information @ Observation.component[0].code (line 31, col8): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Observation.component[0].value.ofType(Quantity) (line 40, col8): Unable to validate code without using server because: Resolved system http://unitsofmeasure.org (v3.0.1), but the definition doesn't include any codes, so the code has not been validated, validating against Base FHIR Standard
+  Information @ Observation.component[1].code (line 48, col8): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Observation.component[1].value.ofType(Quantity) (line 57, col8): Unable to validate code without using server because: Resolved system http://unitsofmeasure.org (v3.0.1), but the definition doesn't include any codes, so the code has not been validated, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
+--------------------------------------------------------------------------------------------
+
+-- fhir-http-validation/body_temp.json -------------------------------------------
+Success: 0 errors, 4 warnings, 2 notes
+  Warning @ Observation.value.ofType(Quantity) (line 29, col4): Unable to validate code 'Cel' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Information @ Observation (line 1, col2): Validate Observation against the Body temperature profile (http://hl7.org/fhir/StructureDefinition/bodytemp) which is required by the FHIR specification because the LOINC code 8310-5 was found, validating against Base FHIR Standard
+  Information @ Observation.code (line 5, col4): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Observation.value.ofType(Quantity).code (line 33, col18): Unable to validate code without using server because: Resolved system http://unitsofmeasure.org (v3.0.1), but the definition doesn't include any codes, so the code has not been validated, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
+----------------------------------------------------------------------------------
+
+-- fhir-http-validation/heart_rate.json --------------------------------------------
+Success: 0 errors, 3 warnings, 2 notes
+  Warning @ Observation.value.ofType(Quantity) (line 29, col4): Unable to validate code '/min' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Information @ Observation (line 1, col2): Validate Observation against the Heart rate profile (http://hl7.org/fhir/StructureDefinition/heartrate) which is required by the FHIR specification because the LOINC code 8867-4 was found, validating against Base FHIR Standard
+  Information @ Observation.code (line 5, col4): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
+------------------------------------------------------------------------------------
+
+-- fhir-http-validation/medication_taken.json --------------------------------------------------
+Success: 0 errors, 2 warnings, 0 notes
+  Warning @ Observation (line 1, col2): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
+------------------------------------------------------------------------------------------------
+
+-- fhir-http-validation/searchset.json -------------------------------------------
+Success: 0 errors, 17 warnings, 14 notes
+  Warning @ Bundle.entry[0].resource/*Observation/20530e5d-6300-459d-ad97-67a943b5312c*/ (line 1, col507): Best Practice Recommendation: In general, all observations should have a performer
+  Warning @ Bundle.entry[0].resource/*Observation/20530e5d-6300-459d-ad97-67a943b5312c*/.value.ofType(Quantity) (line 1, col506): Unable to validate code '1' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Bundle.entry[0].resource/*Observation/20530e5d-6300-459d-ad97-67a943b5312c*/ (line 1, col507): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Information @ Bundle.entry[1].resource/*Observation/716394fd-49c3-441c-8582-3ee538a992d5*/ (line 1, col1146): Validate Observation against the Body temperature profile (http://hl7.org/fhir/StructureDefinition/bodytemp) which is required by the FHIR specification because the LOINC code 8310-5 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[1].resource/*Observation/716394fd-49c3-441c-8582-3ee538a992d5*/.code (line 1, col790): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Bundle.entry[1].resource/*Observation/716394fd-49c3-441c-8582-3ee538a992d5*/.value.ofType(Quantity) (line 1, col1145): Unable to validate code 'Cel' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Bundle.entry[1].resource/*Observation/716394fd-49c3-441c-8582-3ee538a992d5*/.value.ofType(Quantity).code (line 1, col1144): Unable to validate code without using server because: Resolved system http://unitsofmeasure.org (v3.0.1), but the definition doesn't include any codes, so the code has not been validated, validating against Base FHIR Standard
+  Warning @ Bundle.entry[1].resource/*Observation/716394fd-49c3-441c-8582-3ee538a992d5*/ (line 1, col1146): Best Practice Recommendation: In general, all observations should have a performer
+  Warning @ Bundle.entry[2].resource/*Observation/898338bf-d206-425f-93bc-97cb85940fec*/ (line 1, col1616): Best Practice Recommendation: In general, all observations should have a performer
+  Warning @ Bundle.entry[2].resource/*Observation/898338bf-d206-425f-93bc-97cb85940fec*/ (line 1, col1616): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Information @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/ (line 1, col2614): Validate Observation against the Blood pressure systolic and diastolic profile (http://hl7.org/fhir/StructureDefinition/bp) which is required by the FHIR specification because the LOINC code 85354-9 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.code (line 1, col1931): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Information @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.component[0].code (line 1, col2309): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.component[0].value.ofType(Quantity) (line 1, col2408): Unable to validate code without using server because: Resolved system http://unitsofmeasure.org (v3.0.1), but the definition doesn't include any codes, so the code has not been validated, validating against Base FHIR Standard
+  Information @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.component[1].code (line 1, col2513): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.component[1].value.ofType(Quantity) (line 1, col2611): Unable to validate code without using server because: Resolved system http://unitsofmeasure.org (v3.0.1), but the definition doesn't include any codes, so the code has not been validated, validating against Base FHIR Standard
+  Warning @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/ (line 1, col2614): Best Practice Recommendation: In general, all observations should have a performer
+  Warning @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.component[0].value.ofType(Quantity) (line 1, col2408): Unable to validate code 'mm[Hg]' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Bundle.entry[3].resource/*Observation/bb1c6363-669b-4265-989b-c5e3829f00b1*/.component[1].value.ofType(Quantity) (line 1, col2611): Unable to validate code 'mm[Hg]' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Information @ Bundle.entry[4].resource/*Observation/c90a2abb-0bcd-4f87-9032-4552256409bc*/ (line 1, col3269): Validate Observation against the Oxygen saturation profile (http://hl7.org/fhir/StructureDefinition/oxygensat) which is required by the FHIR specification because the LOINC code 2708-6 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[4].resource/*Observation/c90a2abb-0bcd-4f87-9032-4552256409bc*/.code (line 1, col2916): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Bundle.entry[4].resource/*Observation/c90a2abb-0bcd-4f87-9032-4552256409bc*/.value.ofType(Quantity) (line 1, col3268): Unable to validate code '%' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Bundle.entry[4].resource/*Observation/c90a2abb-0bcd-4f87-9032-4552256409bc*/ (line 1, col3269): Best Practice Recommendation: In general, all observations should have a performer
+  Information @ Bundle.entry[5].resource/*Observation/e84259bb-48ee-4069-b4a0-fc37d3402919*/ (line 1, col3913): Validate Observation against the Heart rate profile (http://hl7.org/fhir/StructureDefinition/heartrate) which is required by the FHIR specification because the LOINC code 8867-4 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[5].resource/*Observation/e84259bb-48ee-4069-b4a0-fc37d3402919*/.code (line 1, col3546): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Bundle.entry[5].resource/*Observation/e84259bb-48ee-4069-b4a0-fc37d3402919*/.value.ofType(Quantity) (line 1, col3912): Unable to validate code '/min' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Bundle.entry[5].resource/*Observation/e84259bb-48ee-4069-b4a0-fc37d3402919*/ (line 1, col3913): Best Practice Recommendation: In general, all observations should have a performer
+  Information @ Bundle.entry[1].resource (line 1, col1146): Validate Observation against the Body temperature profile (http://hl7.org/fhir/StructureDefinition/bodytemp) which is required by the FHIR specification because the LOINC code 8310-5 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[3].resource (line 1, col2614): Validate Observation against the Blood pressure systolic and diastolic profile (http://hl7.org/fhir/StructureDefinition/bp) which is required by the FHIR specification because the LOINC code 85354-9 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[4].resource (line 1, col3269): Validate Observation against the Oxygen saturation profile (http://hl7.org/fhir/StructureDefinition/oxygensat) which is required by the FHIR specification because the LOINC code 2708-6 was found, validating against Base FHIR Standard
+  Information @ Bundle.entry[5].resource (line 1, col3913): Validate Observation against the Heart rate profile (http://hl7.org/fhir/StructureDefinition/heartrate) which is required by the FHIR specification because the LOINC code 8867-4 was found, validating against Base FHIR Standard
+----------------------------------------------------------------------------------
+
+-- fhir-http-validation/spo2.json ----------------------------------------
+Success: 0 errors, 3 warnings, 2 notes
+  Warning @ Observation.value.ofType(Quantity) (line 29, col4): Unable to validate code '%' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Information @ Observation (line 1, col2): Validate Observation against the Oxygen saturation profile (http://hl7.org/fhir/StructureDefinition/oxygensat) which is required by the FHIR specification because the LOINC code 2708-6 was found, validating against Base FHIR Standard
+  Information @ Observation.code (line 5, col4): Could not confirm that the codes provided are from the extensible value set http://hl7.org/fhir/ValueSet/observation-vitalsignresult|4.0.1 because there is no terminology service, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
+--------------------------------------------------------------------------
+
+-- fhir-http-validation/symptom_score.json -----------------------------------------------
+Success: 0 errors, 3 warnings, 0 notes
+  Warning @ Observation.value.ofType(Quantity) (line 12, col4): Unable to validate code '1' in system 'http://unitsofmeasure.org' because the validator is running without terminology services, validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Constraint failed: dom-6: 'A resource should have narrative for robust management' (defined in http://hl7.org/fhir/StructureDefinition/DomainResource) (Best Practice Recommendation), validating against Base FHIR Standard
+  Warning @ Observation (line 1, col2): Best Practice Recommendation: In general, all observations should have a performer
+------------------------------------------------------------------------------------------
+
+Done. Times: Loading: 00:11.074, validation: 00:00.926 (#7). Max Memory = 4Gb
